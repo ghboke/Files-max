@@ -995,16 +995,7 @@ namespace Files.App.Views.Layouts
 		private void UpdateCheckboxVisibility(object sender, bool isPointerOver)
 		{
 			if (sender is GridViewItem control && control.FindDescendant<UserControl>() is UserControl userControl)
-			{
-				// Handle visual states
-				// Show checkboxes when items are selected (as long as the setting is enabled)
-				// Show checkboxes when hovering over the checkbox area (regardless of the setting to hide them)
-				if (UserSettingsService.FoldersSettingsService.ShowCheckboxesWhenSelectingItems && control.IsSelected
-					|| isPointerOver)
-					VisualStateManager.GoToState(userControl, "ShowCheckbox", true);
-				else
-					VisualStateManager.GoToState(userControl, "HideCheckbox", true);
-			}
+				VisualStateManager.GoToState(userControl, "HideCheckbox", true);
 		}
 	}
 }

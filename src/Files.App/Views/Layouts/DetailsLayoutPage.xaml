@@ -440,6 +440,7 @@
 											AutomationProperties.AccessibilityView="Raw"
 											Checked="ItemSelected_Checked"
 											DoubleTapped="SelectionCheckbox_DoubleTapped"
+											IsHitTestVisible="False"
 											Opacity="0"
 											Unchecked="ItemSelected_Unchecked" />
 
