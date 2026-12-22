@@ -62,6 +62,9 @@ namespace Files.App.UserControls.TabBar
 		public Rectangle DragArea
 			=> PortableDragArea;
 
+		public FrameworkElement InteractiveTitleBarArea
+			=> LayoutButtonsPanel;
+
 		// Events
 
 		public static event EventHandler<TabBarItem?>? SelectedTabItemChanged;
@@ -475,10 +478,14 @@ namespace Files.App.UserControls.TabBar
 			PortableRightPaddingColumn.Width = new(width);
 		}
 
-		private static void ApplyPaneLayout(int count, ShellPaneArrangement arrangement)
+		private void ApplyPaneLayout(int count, ShellPaneArrangement arrangement)
 		{
 			var contentPageContext = Ioc.Default.GetRequiredService<IContentPageContext>();
-			contentPageContext.ShellPage?.PaneHolder?.SetPaneCount(count, arrangement);
+			var paneHolder = contentPageContext.ShellPage?.PaneHolder
+				?? (GetCurrentSelectedTabInstance() as IShellPanesPage)
+				?? (MainPageViewModel.AppInstances.FirstOrDefault()?.TabItemContent as IShellPanesPage);
+
+			paneHolder?.SetPaneCount(count, arrangement);
 		}
 
 		private void SetLayout1Pane_Click(object sender, RoutedEventArgs e)
