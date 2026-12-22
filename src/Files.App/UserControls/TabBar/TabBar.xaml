@@ -71,28 +71,30 @@
 		x:FieldModifier="public"
 		Background="Transparent">
 
-		<!--  TabBar + Draggable Right Padding  -->
-		<TabView
-			x:Name="HorizontalTabView"
-			Margin="0,10,0,0"
-			Padding="0"
-			VerticalAlignment="Stretch"
-			AllowDropTabs="True"
-			CanDragTabs="{x:Bind AllowTabsDrag, Mode=OneWay}"
-			CanReorderTabs="{x:Bind AllowTabsDrag, Mode=OneWay}"
-			DragLeave="TabView_DragLeave"
-			IsAddTabButtonVisible="False"
-			PointerWheelChanged="TabView_PointerWheelChanged"
-			SelectedIndex="{x:Bind root:App.AppModel.TabStripSelectedIndex, Mode=TwoWay}"
-			SelectionChanged="TabView_SelectionChanged"
-			TabCloseRequested="TabView_TabCloseRequested"
-			TabDragCompleted="TabView_TabDragCompleted"
-			TabDragStarting="TabView_TabDragStarting"
-			TabDroppedOutside="TabView_TabDroppedOutside"
-			TabItemsChanged="TabView_TabItemsChanged"
-			TabItemsSource="{x:Bind Items, Mode=OneWay}"
-			TabStripDragOver="TabView_TabStripDragOver"
-			TabStripDrop="TabView_TabStripDrop">
+		<Grid>
+			<!--  Hidden global TabView kept alive for internal multitasking/session state  -->
+			<TabView
+				x:Name="HorizontalTabView"
+				Margin="0"
+				Padding="0"
+				VerticalAlignment="Stretch"
+				AllowDropTabs="True"
+				CanDragTabs="{x:Bind AllowTabsDrag, Mode=OneWay}"
+				CanReorderTabs="{x:Bind AllowTabsDrag, Mode=OneWay}"
+				DragLeave="TabView_DragLeave"
+				IsAddTabButtonVisible="False"
+				PointerWheelChanged="TabView_PointerWheelChanged"
+				SelectedIndex="{x:Bind root:App.AppModel.TabStripSelectedIndex, Mode=TwoWay}"
+				SelectionChanged="TabView_SelectionChanged"
+				TabCloseRequested="TabView_TabCloseRequested"
+				TabDragCompleted="TabView_TabDragCompleted"
+				TabDragStarting="TabView_TabDragStarting"
+				TabDroppedOutside="TabView_TabDroppedOutside"
+				TabItemsChanged="TabView_TabItemsChanged"
+				TabItemsSource="{x:Bind Items, Mode=OneWay}"
+				TabStripDragOver="TabView_TabStripDragOver"
+				TabStripDrop="TabView_TabStripDrop"
+				Visibility="Collapsed">
 
 			<!--  Header  -->
 			<TabView.TabStripHeader>
@@ -270,6 +272,92 @@
 			</TabView.TabStripFooter>
 
 		</TabView>
+
+			<!--  Compact TitleBar with Multi-Pane Layout Switcher (1 / 2 / 3 / 4 Panes)  -->
+			<Grid
+				x:Name="PortableTitleBarGrid"
+				Height="34"
+				Padding="10,2,0,2">
+				<Grid.ColumnDefinitions>
+					<ColumnDefinition Width="Auto" />
+					<ColumnDefinition Width="*" />
+					<ColumnDefinition x:Name="PortableRightPaddingColumn" Width="138" />
+				</Grid.ColumnDefinitions>
+
+				<StackPanel
+					Grid.Column="0"
+					VerticalAlignment="Center"
+					Orientation="Horizontal"
+					Spacing="4">
+					<TextBlock
+						Margin="0,0,8,0"
+						VerticalAlignment="Center"
+						FontSize="12"
+						FontWeight="SemiBold"
+						Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+						Text="Files" />
+					<Button
+						Height="26"
+						Padding="8,0"
+						Background="Transparent"
+						BorderThickness="0"
+						Click="SetLayout1Pane_Click"
+						Content="单窗格"
+						FontSize="12"
+						IsTabStop="False"
+						ToolTipService.ToolTip="1 个窗格" />
+					<Button
+						Height="26"
+						Padding="8,0"
+						Background="Transparent"
+						BorderThickness="0"
+						Click="SetLayout2Vertical_Click"
+						Content="左右双窗"
+						FontSize="12"
+						IsTabStop="False"
+						ToolTipService.ToolTip="2 个窗格（左右）" />
+					<Button
+						Height="26"
+						Padding="8,0"
+						Background="Transparent"
+						BorderThickness="0"
+						Click="SetLayout2Horizontal_Click"
+						Content="上下双窗"
+						FontSize="12"
+						IsTabStop="False"
+						ToolTipService.ToolTip="2 个窗格（上下）" />
+					<Button
+						Height="26"
+						Padding="8,0"
+						Background="Transparent"
+						BorderThickness="0"
+						Click="SetLayout3Panes_Click"
+						Content="三窗格"
+						FontSize="12"
+						IsTabStop="False"
+						ToolTipService.ToolTip="3 个窗格（上2下1）" />
+					<Button
+						Height="26"
+						Padding="8,0"
+						Background="Transparent"
+						BorderThickness="0"
+						Click="SetLayout4Grid_Click"
+						Content="四宫格"
+						FontSize="12"
+						IsTabStop="False"
+						ToolTipService.ToolTip="4 个窗格（2×2 四宫格）" />
+				</StackPanel>
+
+				<Rectangle
+					x:Name="PortableDragArea"
+					Grid.Column="1"
+					Grid.ColumnSpan="2"
+					HorizontalAlignment="Stretch"
+					VerticalAlignment="Stretch"
+					Fill="Transparent"
+					Loaded="DragAreaRectangle_Loaded" />
+			</Grid>
+		</Grid>
 	</Border>
 
 </local:BaseTabBar>

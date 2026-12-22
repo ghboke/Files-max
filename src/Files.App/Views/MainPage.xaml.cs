@@ -94,6 +94,27 @@ namespace Files.App.Views
 
 		private void NumberedTabKeyboardAccelerator_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs e)
 		{
+			var index = e.KeyboardAccelerator.Key switch
+			{
+				Windows.System.VirtualKey.Number1 => 0,
+				Windows.System.VirtualKey.Number2 => 1,
+				Windows.System.VirtualKey.Number3 => 2,
+				Windows.System.VirtualKey.Number4 => 3,
+				Windows.System.VirtualKey.Number5 => 4,
+				Windows.System.VirtualKey.Number6 => 5,
+				Windows.System.VirtualKey.Number7 => 6,
+				Windows.System.VirtualKey.Number8 => 7,
+				Windows.System.VirtualKey.Number9 => 8,
+				_ => -1
+			};
+
+			if (index >= 0 && SidebarAdaptiveViewModel.PaneHolder is not null)
+			{
+				SidebarAdaptiveViewModel.PaneHolder.SelectTabByIndexInActivePane(index);
+				e.Handled = true;
+				return;
+			}
+
 			var command = ViewModel.NavigateToNumberedTabKeyboardAcceleratorCommand;
 			if (command.CanExecute(e))
 				command.Execute(e);
@@ -342,8 +363,9 @@ namespace Files.App.Views
 				return;
 
 			var paneArgs = e.NavigationParameter as PaneNavigationArguments;
-			SidebarAdaptiveViewModel.UpdateSidebarSelectedItemFromArgs(SidebarAdaptiveViewModel.PaneHolder.IsLeftPaneActive ?
-				paneArgs?.LeftPaneNavPathParam : paneArgs?.RightPaneNavPathParam);
+			var activePath = SidebarAdaptiveViewModel.PaneHolder.ActivePane?.TabBarItemParameter?.NavigationParameter as string
+				?? (SidebarAdaptiveViewModel.PaneHolder.IsLeftPaneActive ? paneArgs?.LeftPaneNavPathParam : paneArgs?.RightPaneNavPathParam);
+			SidebarAdaptiveViewModel.UpdateSidebarSelectedItemFromArgs(activePath);
 
 			LoadPaneChanged();
 			UpdateNavToolbarProperties();

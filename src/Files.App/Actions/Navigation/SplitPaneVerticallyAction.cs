@@ -25,7 +25,7 @@ namespace Files.App.Actions
 
 		public bool IsExecutable =>
 			ContentPageContext.IsMultiPaneAvailable &&
-			!ContentPageContext.IsMultiPaneActive;
+			(ContentPageContext.ShellPage?.PaneHolder?.PaneCount ?? 1) < (ContentPageContext.ShellPage?.PaneHolder?.MaxPaneCount ?? 4);
 
 		public SplitPaneVerticallyAction()
 		{

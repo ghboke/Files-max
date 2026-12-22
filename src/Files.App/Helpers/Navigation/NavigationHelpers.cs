@@ -31,6 +31,13 @@ namespace Files.App.Helpers
 		/// <returns></returns>
 		public static Task OpenPathInNewTab(string? path, bool switchToNewTab)
 		{
+			if (MainPageViewModel.AppInstances.Count > 0 &&
+				Ioc.Default.GetRequiredService<IContentPageContext>().ShellPage?.PaneHolder is IShellPanesPage paneHolder)
+			{
+				paneHolder.OpenNewTabInActivePane(path);
+				return Task.CompletedTask;
+			}
+
 			return AddNewTabByPathAsync(typeof(ShellPanesPage), path, switchToNewTab);
 		}
 
@@ -42,6 +49,13 @@ namespace Files.App.Helpers
 		/// <returns></returns>
 		public static Task OpenPathInNewTab(string? path)
 		{
+			if (MainPageViewModel.AppInstances.Count > 0 &&
+				Ioc.Default.GetRequiredService<IContentPageContext>().ShellPage?.PaneHolder is IShellPanesPage paneHolder)
+			{
+				paneHolder.OpenNewTabInActivePane(path);
+				return Task.CompletedTask;
+			}
+
 			return AddNewTabByPathAsync(typeof(ShellPanesPage), path, GeneralSettingsService.AlwaysSwitchToNewlyOpenedTab);
 		}
 

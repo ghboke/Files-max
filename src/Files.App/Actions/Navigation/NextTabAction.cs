@@ -22,7 +22,7 @@ namespace Files.App.Actions
 			=> ActionCategory.Navigation;
 
 		public bool IsExecutable
-			=> multitaskingContext.TabCount > 1;
+			=> true;
 
 		public HotKey HotKey
 			=> new(Keys.Tab, KeyModifiers.Ctrl);
@@ -34,16 +34,15 @@ namespace Files.App.Actions
 			multitaskingContext.PropertyChanged += MultitaskingContext_PropertyChanged;
 		}
 
-		public async Task ExecuteAsync(object? parameter = null)
+		public Task ExecuteAsync(object? parameter = null)
 		{
-			App.AppModel.TabStripSelectedIndex = (App.AppModel.TabStripSelectedIndex + 1) % multitaskingContext.TabCount;
+			if (contentPageContext.ShellPage?.PaneHolder is IShellPanesPage paneHolder)
+			{
+				paneHolder.SelectNextTabInActivePane();
+				paneHolder.FocusActivePane();
+			}
 
-			// Small delay for the UI to load
-			await Task.Delay(500);
-
-			// Focus the content of the selected tab item (needed for keyboard navigation).
-			// The tab can be gone by the time the delay elapses, and focusing it is best effort
-			contentPageContext.ShellPage?.PaneHolder?.FocusActivePane();
+			return Task.CompletedTask;
 		}
 
 		private void MultitaskingContext_PropertyChanged(object? sender, PropertyChangedEventArgs e)

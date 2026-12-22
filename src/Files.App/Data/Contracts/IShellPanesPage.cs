@@ -16,6 +16,10 @@ namespace Files.App.Data.Contracts
 
 		public bool IsMultiPaneAvailable { get; }
 
+		public int PaneCount { get; }
+
+		public int MaxPaneCount { get; }
+
 		// TODO: Remove this our of this class
 		public IFilesystemHelpers? FilesystemHelpers { get; }
 
@@ -80,5 +84,19 @@ namespace Files.App.Data.Contracts
 		/// </summary>
 		/// <returns>An enumerable containing open panes.</returns>
 		public IEnumerable<ModernShellPage> GetPanes();
+
+		public void SetPaneCount(int count, ShellPaneArrangement arrangement = ShellPaneArrangement.None);
+
+		public void AddNewPane(string path = "", ShellPaneArrangement arrangement = ShellPaneArrangement.None);
+
+		public void OpenNewTabInActivePane(string? path = null);
+
+		public bool CloseActiveTabInActivePane();
+
+		public void SelectNextTabInActivePane();
+
+		public void SelectPreviousTabInActivePane();
+
+		public bool SelectTabByIndexInActivePane(int index);
 	}
 }

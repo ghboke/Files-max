@@ -27,6 +27,13 @@ namespace Files.App.Actions
 
 		public override Task ExecuteAsync(object? parameter = null)
 		{
+			var contentPageContext = Ioc.Default.GetRequiredService<IContentPageContext>();
+			if (contentPageContext.ShellPage?.PaneHolder is IShellPanesPage paneHolder)
+			{
+				paneHolder.CloseActiveTabInActivePane();
+				return Task.CompletedTask;
+			}
+
 			context.Control!.CloseTab(context.CurrentTabItem);
 
 			return Task.CompletedTask;

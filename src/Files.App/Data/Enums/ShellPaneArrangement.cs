@@ -10,5 +10,7 @@ namespace Files.App.Data.Enums
 		Horizontal,
 
 		Vertical,
+
+		Grid,
 	}
 }

@@ -60,7 +60,7 @@ namespace Files.App.UserControls.TabBar
 			=> WindowContext.CanDragAndDrop;
 
 		public Rectangle DragArea
-			=> DragAreaRectangle;
+			=> PortableDragArea;
 
 		// Events
 
@@ -465,14 +465,35 @@ namespace Files.App.UserControls.TabBar
 
 		private void UpdateTitleBarInsets()
 		{
+			var scale = PortableDragArea.XamlRoot?.RasterizationScale ?? 1.0;
 			var titleBarInset = ((AppLanguageHelper.IsPreferredLanguageRtl
 				? MainWindow.Instance.AppWindow.TitleBar.LeftInset
-				: MainWindow.Instance.AppWindow.TitleBar.RightInset) / DragAreaRectangle.XamlRoot.RasterizationScale) + 40;
+				: MainWindow.Instance.AppWindow.TitleBar.RightInset) / scale) + 40;
 
-			RightPaddingColumn.Width = new(titleBarInset > 40 ? titleBarInset : 138);
-			HorizontalTabView.Measure(new(
-				Math.Max(0, HorizontalTabView.ActualWidth - TabBarAddNewTabButton.Width - titleBarInset),
-				Math.Max(0, HorizontalTabView.ActualHeight)));
+			var width = titleBarInset > 40 ? titleBarInset : 138;
+			RightPaddingColumn.Width = new(width);
+			PortableRightPaddingColumn.Width = new(width);
 		}
+
+		private static void ApplyPaneLayout(int count, ShellPaneArrangement arrangement)
+		{
+			var contentPageContext = Ioc.Default.GetRequiredService<IContentPageContext>();
+			contentPageContext.ShellPage?.PaneHolder?.SetPaneCount(count, arrangement);
+		}
+
+		private void SetLayout1Pane_Click(object sender, RoutedEventArgs e)
+			=> ApplyPaneLayout(1, ShellPaneArrangement.Vertical);
+
+		private void SetLayout2Vertical_Click(object sender, RoutedEventArgs e)
+			=> ApplyPaneLayout(2, ShellPaneArrangement.Vertical);
+
+		private void SetLayout2Horizontal_Click(object sender, RoutedEventArgs e)
+			=> ApplyPaneLayout(2, ShellPaneArrangement.Horizontal);
+
+		private void SetLayout3Panes_Click(object sender, RoutedEventArgs e)
+			=> ApplyPaneLayout(3, ShellPaneArrangement.Grid);
+
+		private void SetLayout4Grid_Click(object sender, RoutedEventArgs e)
+			=> ApplyPaneLayout(4, ShellPaneArrangement.Grid);
 	}
 }

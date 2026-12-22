@@ -24,6 +24,13 @@ namespace Files.App.Actions
 
 		public Task ExecuteAsync(object? parameter = null)
 		{
+			var contentPageContext = Ioc.Default.GetRequiredService<IContentPageContext>();
+			if (contentPageContext.ShellPage?.PaneHolder is IShellPanesPage paneHolder)
+			{
+				paneHolder.OpenNewTabInActivePane();
+				return Task.CompletedTask;
+			}
+
 			return NavigationHelpers.AddNewTabAsync();
 		}
 	}

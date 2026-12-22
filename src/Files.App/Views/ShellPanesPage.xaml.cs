@@ -24,7 +24,7 @@ using GridSplitter = Files.App.Controls.GridSplitter;
 namespace Files.App.Views
 {
 	/// <summary>
-	/// Represents <see cref="Page"/> that holds multiple panes.
+	/// Represents <see cref="Page"/> that holds 1 to 4 independent tabbed panes.
 	/// </summary>
 	public sealed partial class ShellPanesPage : Page, IShellPanesPage, ITabBarItemContent, INotifyPropertyChanged
 	{
@@ -39,26 +39,30 @@ namespace Files.App.Views
 		private const string ShellBorderFocusOnState = "ShellBorderFocusOnState";
 		private const string ShellBorderFocusOffState = "ShellBorderFocusOffState";
 		private const string ShellBorderDualPaneOffState = "ShellBorderDualPaneOffState";
+		private const int MaxPanes = 4;
 
 		// Fields
 
-		private bool _wasRightPaneVisible;
-		private NavigationParams? _savedNavParamsRight;
+		private readonly List<PaneTabHost> _paneHosts = [];
+		private readonly List<GridSplitter> _splitters = [];
 		private readonly PointerEventHandler _panePointerPressedHandler;
 
 		// Properties
 
+		public int PaneCount => _paneHosts.Count;
+		public int MaxPaneCount => MaxPanes;
+
 		public bool IsLeftPaneActive
-			=> ActivePane == (GetPane(0) as IShellPage);
+			=> _paneHosts.Count > 0 && _paneHosts[0].ContainsShellPage(ActivePane);
 
 		public bool IsRightPaneActive
-			=> ActivePane == (GetPane(1) as IShellPage);
+			=> _paneHosts.Count > 1 && _paneHosts[1].ContainsShellPage(ActivePane);
 
 		public IFilesystemHelpers FilesystemHelpers
 			=> ActivePane?.FilesystemHelpers!;
 
 		public bool IsMultiPaneActive
-			=> GetPaneCount() > 1;
+			=> _paneHosts.Count > 1;
 
 		public bool IsMultiPaneAvailable
 		{
@@ -79,7 +83,6 @@ namespace Files.App.Views
 		{
 			get
 			{
-				// Active shell is column view
 				if (ActivePane is not null && ActivePane.IsColumnView && ActivePane.SlimContentPage is ColumnsLayoutPage columnLayoutPage)
 					return columnLayoutPage.ActiveColumnShellPage;
 
@@ -112,34 +115,6 @@ namespace Files.App.Views
 				if (value != _WindowIsCompact)
 				{
 					_WindowIsCompact = value;
-
-					if (value)
-					{
-						// Close pane
-						_wasRightPaneVisible = GetPaneCount() >= 2;
-
-						if (_wasRightPaneVisible)
-						{
-							var currentPath = GetPane(1)?.TabBarItemParameter?.NavigationParameter as string ?? "Home";
-							_savedNavParamsRight = new NavigationParams { NavPath = currentPath };
-							RemovePane(1);
-						}
-					}
-					else if (_wasRightPaneVisible)
-					{
-						// Add back pane
-						if (GetPaneCount() == 1)
-							AddPane();
-
-						if (_savedNavParamsRight is not null)
-						{
-							NavParamsRight = _savedNavParamsRight;
-							_savedNavParamsRight = null;
-						}
-
-						_wasRightPaneVisible = false;
-					}
-
 					NotifyPropertyChanged(nameof(IsMultiPaneAvailable));
 				}
 			}
@@ -170,8 +145,8 @@ namespace Files.App.Views
 					_NavParamsLeft = value;
 					NotifyPropertyChanged(nameof(NavParamsLeft));
 
-					if (GetPane(0) is ModernShellPage page)
-						page.NavParams = value!;
+					if (_paneHosts.Count > 0 && value is not null)
+						_paneHosts[0].NavigateActiveTab(value);
 				}
 			}
 		}
@@ -187,8 +162,8 @@ namespace Files.App.Views
 					_NavParamsRight = value;
 					NotifyPropertyChanged(nameof(NavParamsRight));
 
-					if (GetPane(1) is ModernShellPage page)
-						page.NavParams = value!;
+					if (_paneHosts.Count > 1 && value is not null)
+						_paneHosts[1].NavigateActiveTab(value);
 				}
 			}
 		}
@@ -203,11 +178,11 @@ namespace Files.App.Views
 				{
 					_ActivePane = value;
 
-					// Reset
-					if (GetPane(0) is ModernShellPage firstShellPage)
-						firstShellPage.IsCurrentInstance = false;
-					if (GetPane(1) is ModernShellPage secondShellPage)
-						secondShellPage.IsCurrentInstance = false;
+					foreach (var host in _paneHosts)
+					{
+						foreach (var shellPage in host.GetAllShellPages())
+							shellPage.IsCurrentInstance = false;
+					}
 
 					if (ActivePane is not null)
 						ActivePane.IsCurrentInstance = IsCurrentInstance;
@@ -219,6 +194,7 @@ namespace Files.App.Views
 					NotifyPropertyChanged(nameof(FilesystemHelpers));
 
 					SetShadow();
+					Pane_ContentChanged(ActivePane, ActivePane?.TabBarItemParameter!);
 				}
 			}
 		}
@@ -234,11 +210,11 @@ namespace Files.App.Views
 
 				_IsCurrentInstance = value;
 
-				// Reset
-				if (GetPane(0) is ModernShellPage firstShellPage)
-					firstShellPage.IsCurrentInstance = false;
-				if (GetPane(1) is ModernShellPage secondShellPage)
-					secondShellPage.IsCurrentInstance = false;
+				foreach (var host in _paneHosts)
+				{
+					foreach (var shellPage in host.GetAllShellPages())
+						shellPage.IsCurrentInstance = false;
+				}
 
 				if (ActivePane is not null)
 				{
@@ -251,7 +227,6 @@ namespace Files.App.Views
 				CurrentInstanceChanged?.Invoke(null, this);
 			}
 		}
-
 
 		// Events
 
@@ -266,12 +241,12 @@ namespace Files.App.Views
 			_panePointerPressedHandler = Pane_PointerPressed;
 			InitializeComponent();
 
-			ShellPaneArrangement = GeneralSettingsService.ShellPaneArrangementOption;
+			_ShellPaneArrangement = GeneralSettingsService.ShellPaneArrangementOption;
+			if (_ShellPaneArrangement is ShellPaneArrangement.None)
+				_ShellPaneArrangement = ShellPaneArrangement.Vertical;
 
 			// Initialize the default pane
 			AddPane();
-
-			// Set default values
 			ActivePane = GetPane(0);
 
 			try
@@ -281,15 +256,10 @@ namespace Files.App.Views
 			}
 			catch (Exception)
 			{
-				// Handle exception in case WinUI Windows is closed
-				// (see https://github.com/files-community/Files/issues/15599)
-
 				_WindowIsCompact = false;
 			}
 
-			// Open the secondary pane
-			if (IsMultiPaneAvailable &&
-				GeneralSettingsService.AlwaysOpenDualPaneInNewTab)
+			if (IsMultiPaneAvailable && GeneralSettingsService.AlwaysOpenDualPaneInNewTab)
 				AddPane();
 
 			TabBar.TabDragStarted += TabBar_TabDragStarted;
@@ -301,10 +271,108 @@ namespace Files.App.Views
 		/// <inheritdoc/>
 		public void OpenSecondaryPane(string path = "", ShellPaneArrangement arrangement = ShellPaneArrangement.None)
 		{
-			if (GetPaneCount() <= 1)
-				AddPane(arrangement is ShellPaneArrangement.None ? GeneralSettingsService.ShellPaneArrangementOption : arrangement);
+			AddNewPane(path, arrangement);
+		}
 
-			NavParamsRight = new() { NavPath = string.IsNullOrEmpty(path) ? "Home" : path };
+		/// <inheritdoc/>
+		public void AddNewPane(string path = "", ShellPaneArrangement arrangement = ShellPaneArrangement.None)
+		{
+			if (_paneHosts.Count >= MaxPanes)
+				return;
+
+			var targetArrangement = arrangement;
+			if (targetArrangement is ShellPaneArrangement.None)
+			{
+				targetArrangement = _paneHosts.Count >= 2
+					? ShellPaneArrangement.Grid
+					: GeneralSettingsService.ShellPaneArrangementOption is ShellPaneArrangement.None
+						? ShellPaneArrangement.Vertical
+						: GeneralSettingsService.ShellPaneArrangementOption;
+			}
+
+			var targetPath = string.IsNullOrEmpty(path) ? "Home" : path;
+			var host = AddPane(targetArrangement, targetPath);
+			if (host.ActiveShellPage is not null)
+				ActivePane = host.ActiveShellPage;
+		}
+
+		/// <inheritdoc/>
+		public void SetPaneCount(int count, ShellPaneArrangement arrangement = ShellPaneArrangement.None)
+		{
+			count = Math.Clamp(count, 1, MaxPanes);
+
+			if (arrangement is not ShellPaneArrangement.None)
+				_ShellPaneArrangement = arrangement;
+			else if (count >= 3)
+				_ShellPaneArrangement = ShellPaneArrangement.Grid;
+			else if (_ShellPaneArrangement is ShellPaneArrangement.None or ShellPaneArrangement.Grid)
+				_ShellPaneArrangement = ShellPaneArrangement.Vertical;
+
+			var defaultPath = ActivePane?.ShellViewModel?.WorkingDirectory
+				?? ActivePane?.TabBarItemParameter?.NavigationParameter as string
+				?? "Home";
+
+			while (_paneHosts.Count < count)
+				CreatePaneHost(defaultPath);
+
+			while (_paneHosts.Count > count)
+				DisposeAndRemovePaneHost(_paneHosts.Count - 1);
+
+			ArrangePanes();
+
+			if (ActivePane is null || FindHostForShellPage(ActivePane) is null)
+				ActivePane = GetPane(0);
+
+			SetShadow();
+			NotifyPaneCountChanged();
+			NotifyPropertyChanged(nameof(ShellPaneArrangement));
+			Pane_ContentChanged(ActivePane, ActivePane?.TabBarItemParameter!);
+		}
+
+		/// <inheritdoc/>
+		public void OpenNewTabInActivePane(string? path = null)
+		{
+			var host = GetActiveHost() ?? _paneHosts.FirstOrDefault();
+			if (host is null)
+				return;
+
+			var targetPath = !string.IsNullOrEmpty(path)
+				? path
+				: host.ActiveShellPage?.ShellViewModel?.WorkingDirectory
+					?? host.ActiveShellPage?.TabBarItemParameter?.NavigationParameter as string
+					?? "Home";
+
+			var page = host.AddTab(targetPath, activate: true);
+			ActivePane = page;
+			FocusActivePane();
+		}
+
+		/// <inheritdoc/>
+		public bool CloseActiveTabInActivePane()
+		{
+			var host = GetActiveHost();
+			if (host is null)
+				return false;
+
+			return host.CloseActiveTab();
+		}
+
+		/// <inheritdoc/>
+		public void SelectNextTabInActivePane()
+		{
+			GetActiveHost()?.SelectNextTab();
+		}
+
+		/// <inheritdoc/>
+		public void SelectPreviousTabInActivePane()
+		{
+			GetActiveHost()?.SelectPreviousTab();
+		}
+
+		/// <inheritdoc/>
+		public bool SelectTabByIndexInActivePane(int index)
+		{
+			return GetActiveHost()?.SelectTabByIndex(index) ?? false;
 		}
 
 		/// <inheritdoc/>
@@ -313,11 +381,14 @@ namespace Files.App.Views
 			if (!IsMultiPaneActive || string.IsNullOrEmpty(path))
 				return;
 
-			var otherPane = ActivePane == (IShellPage)GetPane(0)! ? GetPane(1) : GetPane(0);
+			var activeIndex = GetActiveHostIndex();
+			var nextIndex = (activeIndex + 1) % _paneHosts.Count;
+			var otherPane = _paneHosts[nextIndex].ActiveShellPage;
 			if (otherPane is null)
 				return;
 
 			otherPane.NavigateToPath(path);
+			ActivePane = otherPane;
 			otherPane.Focus(FocusState.Programmatic);
 		}
 
@@ -325,58 +396,86 @@ namespace Files.App.Views
 		public void ArrangePanes(ShellPaneArrangement arrangement = ShellPaneArrangement.None)
 		{
 			if (arrangement is not ShellPaneArrangement.None)
-				ShellPaneArrangement = arrangement;
+				_ShellPaneArrangement = arrangement;
 
-			// Clear definitions
+			ClearSplitters();
+			RootGrid.Children.Clear();
 			RootGrid.RowDefinitions.Clear();
 			RootGrid.ColumnDefinitions.Clear();
 
-			if (ShellPaneArrangement == ShellPaneArrangement.Vertical)
+			var count = _paneHosts.Count;
+			if (count == 0)
+				return;
+
+			if (count == 1)
 			{
-				foreach (var element in RootGrid.Children)
+				RootGrid.RowDefinitions.Add(new() { Height = new(1, GridUnitType.Star) });
+				RootGrid.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
+				PlaceHost(_paneHosts[0], 0, 0, 1, 1);
+				SetShadow();
+				return;
+			}
+
+			if (_ShellPaneArrangement is ShellPaneArrangement.Grid && count >= 3)
+			{
+				// 2x2 Grid with horizontal + vertical splitters
+				RootGrid.RowDefinitions.Add(new() { Height = new(1, GridUnitType.Star), MinHeight = 100d });
+				RootGrid.RowDefinitions.Add(new() { Height = new(6) });
+				RootGrid.RowDefinitions.Add(new() { Height = new(1, GridUnitType.Star), MinHeight = 100d });
+
+				RootGrid.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star), MinWidth = 100d });
+				RootGrid.ColumnDefinitions.Add(new() { Width = new(6) });
+				RootGrid.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star), MinWidth = 100d });
+
+				PlaceHost(_paneHosts[0], 0, 0, 1, 1);
+				PlaceHost(_paneHosts[1], 0, 2, 1, 1);
+
+				if (count == 3)
 				{
-					if (element is GridSplitter splitter)
+					PlaceHost(_paneHosts[2], 2, 0, 1, 3);
+					AddSplitter(GridResizeDirection.Columns, row: 0, col: 1, rowSpan: 1, colSpan: 1);
+					AddSplitter(GridResizeDirection.Rows, row: 1, col: 0, rowSpan: 1, colSpan: 3);
+				}
+				else
+				{
+					PlaceHost(_paneHosts[2], 2, 0, 1, 1);
+					PlaceHost(_paneHosts[3], 2, 2, 1, 1);
+					AddSplitter(GridResizeDirection.Columns, row: 0, col: 1, rowSpan: 3, colSpan: 1);
+					AddSplitter(GridResizeDirection.Rows, row: 1, col: 0, rowSpan: 1, colSpan: 3);
+				}
+			}
+			else if (_ShellPaneArrangement is ShellPaneArrangement.Horizontal)
+			{
+				RootGrid.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
+				for (int i = 0; i < count; i++)
+				{
+					if (i > 0)
 					{
-						RootGrid.ColumnDefinitions.Add(new() { Width = new(4) });
-						splitter.Height = double.NaN;
-						splitter.Width = 2;
-					}
-					else
-					{
-						RootGrid.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star), MinWidth = 100d });
+						RootGrid.RowDefinitions.Add(new() { Height = new(6) });
+						AddSplitter(GridResizeDirection.Rows, row: RootGrid.RowDefinitions.Count - 1, col: 0, rowSpan: 1, colSpan: 1);
 					}
 
-					element.SetValue(Grid.ColumnProperty, RootGrid.ColumnDefinitions.Count - 1);
+					RootGrid.RowDefinitions.Add(new() { Height = new(1, GridUnitType.Star), MinHeight = 100d });
+					PlaceHost(_paneHosts[i], RootGrid.RowDefinitions.Count - 1, 0, 1, 1);
 				}
 			}
 			else
 			{
-				foreach (var element in RootGrid.Children)
+				RootGrid.RowDefinitions.Add(new() { Height = new(1, GridUnitType.Star) });
+				for (int i = 0; i < count; i++)
 				{
-					if (element is GridSplitter splitter)
+					if (i > 0)
 					{
-						RootGrid.RowDefinitions.Add(new() { Height = new(4) });
-						splitter.Height = 2;
-						splitter.Width = double.NaN;
-					}
-					else
-					{
-						RootGrid.RowDefinitions.Add(new() { Height = new(1, GridUnitType.Star), MinHeight = 100d });
+						RootGrid.ColumnDefinitions.Add(new() { Width = new(6) });
+						AddSplitter(GridResizeDirection.Columns, row: 0, col: RootGrid.ColumnDefinitions.Count - 1, rowSpan: 1, colSpan: 1);
 					}
 
-					element.SetValue(Grid.RowProperty, RootGrid.RowDefinitions.Count - 1);
+					RootGrid.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star), MinWidth = 100d });
+					PlaceHost(_paneHosts[i], 0, RootGrid.ColumnDefinitions.Count - 1, 1, 1);
 				}
 			}
 
-			// Update the default cursor type on hover based on pane arrangement
-			foreach (var sizer in GetSizers())
-			{
-				sizer?.ChangeCursor(
-					InputSystemCursor.Create(
-						ShellPaneArrangement is ShellPaneArrangement.Vertical
-							? InputSystemCursorShape.SizeWestEast
-							: InputSystemCursorShape.SizeNorthSouth));
-			}
+			SetShadow();
 		}
 
 		/// <inheritdoc/>
@@ -385,22 +484,35 @@ namespace Files.App.Views
 			if (!IsMultiPaneActive)
 				return;
 
-			if (ActivePane == (IShellPage)GetPane(0)!)
-				RemovePane(1);
-			else
-				RemovePane(0);
+			var activeIndex = GetActiveHostIndex();
+			if (activeIndex < 0)
+				activeIndex = 0;
+
+			for (int i = _paneHosts.Count - 1; i >= 0; i--)
+			{
+				if (i != activeIndex)
+					DisposeAndRemovePaneHost(i);
+			}
+
+			ArrangePanes();
+			ActivePane = GetPane(0);
+			GetPane(0)?.Focus(FocusState.Programmatic);
+			NotifyPaneCountChanged();
+			Pane_ContentChanged(ActivePane, ActivePane?.TabBarItemParameter!);
 		}
 
 		/// <inheritdoc/>
 		public void CloseActivePane()
 		{
-			if (ActivePane == (IShellPage)GetPane(0)!)
-				RemovePane(0);
-			else
-				RemovePane(1);
+			if (_paneHosts.Count <= 1)
+				return;
 
-			GetPane(0)?.Focus(FocusState.Programmatic);
-			SetShadow();
+			var activeIndex = GetActiveHostIndex();
+			if (activeIndex < 0)
+				activeIndex = _paneHosts.Count - 1;
+
+			RemovePane(activeIndex);
+			FocusActivePane();
 		}
 
 		/// <inheritdoc/>
@@ -409,22 +521,17 @@ namespace Files.App.Views
 			if (!IsMultiPaneActive)
 				return;
 
-			ActivePane = ActivePane == (IShellPage)GetPane(0)! ? GetPane(1) : GetPane(0);
+			var activeIndex = GetActiveHostIndex();
+			var nextIndex = (activeIndex + 1) % _paneHosts.Count;
+			ActivePane = _paneHosts[nextIndex].ActiveShellPage;
 			FocusActivePane();
 		}
 
 		/// <inheritdoc/>
 		public void FocusActivePane()
 		{
-			// In Columns layout, focusing the pane would move the focus to the first column
 			var activePane = ActivePaneOrColumn as BaseShellPage;
 
-			// Skip when the file list is empty and no text input currently has focus:
-			// focusing the pane in that state lands XAML focus on the outer ListView
-			// element itself, which causes subsequent popup-dismissal to push newly
-			// opened top-level windows behind main (Files #13697). If a text input
-			// currently has focus (e.g. omnibar after Enter), we still need to move
-			// focus off it so keyboard shortcuts work.
 			if (activePane?.ShellViewModel?.FilesAndFolders?.Count == 0 &&
 				!UIHelpers.IsTextInputFocused(activePane.XamlRoot))
 				return;
@@ -436,197 +543,181 @@ namespace Files.App.Views
 		/// <inheritdoc/>
 		public IEnumerable<ModernShellPage> GetPanes()
 		{
-			return RootGrid.Children.Where(x => RootGrid.Children.IndexOf(x) % 2 == 0).Cast<ModernShellPage>();
+			foreach (var host in _paneHosts)
+			{
+				if (host.ActiveShellPage is not null)
+					yield return host.ActiveShellPage;
+			}
 		}
 
 		// Private methods
 
 		private ModernShellPage? GetPane(int index = -1)
 		{
-			if (index is -1 || RootGrid.Children.Count - 1 < index)
+			if (index < 0 || index >= _paneHosts.Count)
 				return null;
 
-			var shellPage = RootGrid.Children[index * 2] as ModernShellPage;
-			return shellPage;
+			return _paneHosts[index].ActiveShellPage;
 		}
 
-		private int GetPaneCount()
+		private int GetPaneCount() => _paneHosts.Count;
+
+		private PaneTabHost? GetActiveHost()
 		{
-			return (RootGrid.Children.Count + 1) / 2;
+			return FindHostForShellPage(ActivePane) ?? _paneHosts.FirstOrDefault();
 		}
 
-		private IEnumerable<GridSplitter> GetSizers()
+		private int GetActiveHostIndex()
 		{
-			return RootGrid.Children.Where(x => RootGrid.Children.IndexOf(x) % 2 == 1).Cast<GridSplitter>();
+			var host = FindHostForShellPage(ActivePane);
+			return host is null ? -1 : _paneHosts.IndexOf(host);
 		}
 
-		private void AddPane(ShellPaneArrangement arrangement = ShellPaneArrangement.None)
+		private PaneTabHost? FindHostForShellPage(IShellPage? shellPage)
+		{
+			if (shellPage is null)
+				return null;
+
+			return _paneHosts.FirstOrDefault(h => h.ContainsShellPage(shellPage));
+		}
+
+		private PaneTabHost AddPane(ShellPaneArrangement arrangement = ShellPaneArrangement.None, string? initialPath = null)
 		{
 			if (arrangement is not ShellPaneArrangement.None)
-				ShellPaneArrangement = arrangement;
+				_ShellPaneArrangement = arrangement;
+			else if (_paneHosts.Count >= 2)
+				_ShellPaneArrangement = ShellPaneArrangement.Grid;
 
-			var currentPaneAlignmentDirection =
-				RootGrid.ColumnDefinitions.Count is 0
-					? RootGrid.RowDefinitions.Count is 0
-						? ShellPaneArrangement
-						: ShellPaneArrangement.Horizontal
-					: ShellPaneArrangement.Vertical;
-
-			// Adding new pane is not the first time
-			if (RootGrid.Children.Count is not 0)
-			{
-				// Re-align shell pane
-				ArrangePanes(arrangement);
-
-				// Add sizer
-				var sizer = new GridSplitter() { IsTabStop = false };
-				sizer.DoubleTapped += Sizer_OnDoubleTapped;
-				sizer.Loaded += Sizer_Loaded;
-				sizer.ManipulationCompleted += Sizer_ManipulationCompleted;
-				sizer.ManipulationStarted += Sizer_ManipulationStarted;
-
-				// Add sizer
-				RootGrid.Children.Add(sizer);
-
-				// Set to a new column
-				if (ShellPaneArrangement is ShellPaneArrangement.Vertical)
-				{
-					RootGrid.ColumnDefinitions.Add(new() { Width = new(4) });
-					sizer.SetValue(Grid.ColumnProperty, RootGrid.ColumnDefinitions.Count - 1);
-					sizer.Height = double.NaN;
-					sizer.Width = 2;
-				}
-				else
-				{
-					RootGrid.RowDefinitions.Add(new() { Height = new(4) });
-					sizer.SetValue(Grid.RowProperty, RootGrid.RowDefinitions.Count - 1);
-					sizer.Height = 2;
-					sizer.Width = double.NaN;
-				}
-			}
-
-			// Add new pane
-			var page = new ModernShellPage() { PaneHolder = this };
-			RootGrid.Children.Add(page);
-
-			if (ShellPaneArrangement is ShellPaneArrangement.Vertical)
-			{
-				// Add a new definition
-				RootGrid.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star), MinWidth = 100d });
-				page.SetValue(Grid.ColumnProperty, RootGrid.ColumnDefinitions.Count - 1);
-
-				// Reset width of every definition
-				foreach (var definition in RootGrid.ColumnDefinitions.Where(x => RootGrid.ColumnDefinitions.IndexOf(x) % 2 == 0))
-					definition.Width = new(1, GridUnitType.Star);
-			}
-			else
-			{
-				// Add a new definition
-				RootGrid.RowDefinitions.Add(new() { Height = new(1, GridUnitType.Star), MinHeight = 100d });
-				page.SetValue(Grid.RowProperty, RootGrid.RowDefinitions.Count - 1);
-
-				// Reset width of every definition
-				foreach (var definition in RootGrid.RowDefinitions.Where(x => RootGrid.RowDefinitions.IndexOf(x) % 2 == 0))
-					definition.Height = new(1, GridUnitType.Star);
-			}
-
-			// Hook event
-			page.ContentChanged += Pane_ContentChanged;
-			page.Loaded += Pane_Loaded;
-
-			// Focus
-			ActivePane = GetPane(GetPaneCount() - 1);
-
-			NotifyPropertyChanged(nameof(IsMultiPaneActive));
+			var host = CreatePaneHost(initialPath);
+			ArrangePanes();
+			ActivePane = host.ActiveShellPage;
+			NotifyPaneCountChanged();
+			return host;
 		}
 
-		private void RemovePane(int index = -1)
+		private PaneTabHost CreatePaneHost(string? initialPath = null)
 		{
-			if (index is -1)
+			var host = new PaneTabHost(this);
+			host.ShellPageCreated += Host_ShellPageCreated;
+			host.ShellPageDisposing += Host_ShellPageDisposing;
+			host.ActiveShellPageChanged += Host_ActiveShellPageChanged;
+			host.PaneActivated += Host_PaneActivated;
+			host.ClosePaneRequested += Host_ClosePaneRequested;
+			host.TabContentChanged += Host_TabContentChanged;
+
+			_paneHosts.Add(host);
+			host.AddTab(initialPath ?? "Home", activate: true);
+			return host;
+		}
+
+		private void RemovePane(int index)
+		{
+			if (index < 0 || index >= _paneHosts.Count || _paneHosts.Count <= 1)
 				return;
 
-			// Get proper position of sizer that resides with the pane that is wanted to be removed
-			var childIndex = index * 2 - 1;
-			childIndex = childIndex >= 0 ? childIndex : 0;
-			if (childIndex >= RootGrid.Children.Count)
-				return;
+			DisposeAndRemovePaneHost(index);
 
-			// Left pane is being removed
-			if (childIndex == 0)
+			if (_paneHosts.Count <= 2 && _ShellPaneArrangement is ShellPaneArrangement.Grid)
+				_ShellPaneArrangement = ShellPaneArrangement.Vertical;
+
+			ArrangePanes();
+
+			var nextIndex = Math.Min(index, _paneHosts.Count - 1);
+			ActivePane = _paneHosts[nextIndex].ActiveShellPage;
+			SetShadow();
+			NotifyPaneCountChanged();
+			Pane_ContentChanged(ActivePane, ActivePane?.TabBarItemParameter!);
+		}
+
+		private void DisposeAndRemovePaneHost(int index)
+		{
+			var host = _paneHosts[index];
+			_paneHosts.RemoveAt(index);
+
+			host.ShellPageCreated -= Host_ShellPageCreated;
+			host.ShellPageDisposing -= Host_ShellPageDisposing;
+			host.ActiveShellPageChanged -= Host_ActiveShellPageChanged;
+			host.PaneActivated -= Host_PaneActivated;
+			host.ClosePaneRequested -= Host_ClosePaneRequested;
+			host.TabContentChanged -= Host_TabContentChanged;
+			host.Dispose();
+		}
+
+		private void PlaceHost(PaneTabHost host, int row, int col, int rowSpan, int colSpan)
+		{
+			Grid.SetRow(host, row);
+			Grid.SetColumn(host, col);
+			Grid.SetRowSpan(host, rowSpan);
+			Grid.SetColumnSpan(host, colSpan);
+			RootGrid.Children.Add(host);
+		}
+
+		private void AddSplitter(GridResizeDirection direction, int row, int col, int rowSpan, int colSpan)
+		{
+			var sizer = new GridSplitter()
 			{
-				var wasMultiPaneActive = IsMultiPaneActive;
+				IsTabStop = false,
+				ResizeDirection = direction,
+				Width = direction == GridResizeDirection.Columns ? 4 : double.NaN,
+				Height = direction == GridResizeDirection.Rows ? 4 : double.NaN
+			};
+			sizer.DoubleTapped += Sizer_OnDoubleTapped;
+			sizer.Loaded += Sizer_Loaded;
+			sizer.ManipulationCompleted += Sizer_ManipulationCompleted;
+			sizer.ManipulationStarted += Sizer_ManipulationStarted;
 
-				// Remove sizer and pane
-				RootGrid.Children.RemoveAt(0);
+			Grid.SetRow(sizer, row);
+			Grid.SetColumn(sizer, col);
+			Grid.SetRowSpan(sizer, rowSpan);
+			Grid.SetColumnSpan(sizer, colSpan);
 
-				if (ShellPaneArrangement is ShellPaneArrangement.Vertical)
-					RootGrid.ColumnDefinitions.RemoveAt(0);
-				else
-					RootGrid.RowDefinitions.RemoveAt(0);
+			_splitters.Add(sizer);
+			RootGrid.Children.Add(sizer);
+		}
 
-				if (wasMultiPaneActive)
-				{
-					RootGrid.Children.RemoveAt(0);
-
-					if (ShellPaneArrangement is ShellPaneArrangement.Vertical)
-						RootGrid.ColumnDefinitions.RemoveAt(0);
-					else
-						RootGrid.RowDefinitions.RemoveAt(0);
-
-					RootGrid.Children[0].SetValue(Grid.ColumnProperty, 0);
-					_NavParamsLeft = new() { NavPath = GetPane(0)?.TabBarItemParameter?.NavigationParameter as string ?? string.Empty };
-					_NavParamsRight = null;
-					ActivePane = GetPane(0);
-				}
-			}
-			// Right pane is being removed
-			else
+		private void ClearSplitters()
+		{
+			foreach (var sizer in _splitters)
 			{
-				// Remove sizer and pane
-				RootGrid.Children.RemoveAt(childIndex);
-				RootGrid.Children.RemoveAt(childIndex);
-
-				if (ShellPaneArrangement is ShellPaneArrangement.Vertical)
-				{
-					RootGrid.ColumnDefinitions.RemoveAt(childIndex);
-					RootGrid.ColumnDefinitions.RemoveAt(childIndex);
-				}
-				else
-				{
-					RootGrid.RowDefinitions.RemoveAt(childIndex);
-					RootGrid.RowDefinitions.RemoveAt(childIndex);
-				}
-
-				_NavParamsRight = null;
+				sizer.DoubleTapped -= Sizer_OnDoubleTapped;
+				sizer.Loaded -= Sizer_Loaded;
+				sizer.ManipulationCompleted -= Sizer_ManipulationCompleted;
+				sizer.ManipulationStarted -= Sizer_ManipulationStarted;
 			}
+			_splitters.Clear();
+		}
 
-			Pane_ContentChanged(null, null!);
+		private void NotifyPaneCountChanged()
+		{
+			NotifyPropertyChanged(nameof(PaneCount));
 			NotifyPropertyChanged(nameof(IsMultiPaneActive));
+			NotifyPropertyChanged(nameof(IsLeftPaneActive));
+			NotifyPropertyChanged(nameof(IsRightPaneActive));
 		}
 
 		private void SetShadow()
 		{
-			if (IsMultiPaneActive)
-			{
-				// Add theme shadow to the active pane
-				if (GetPane(1) is ModernShellPage rightShellPage)
-				{
-					rightShellPage.RootGrid.Translation = new System.Numerics.Vector3(0, 0, IsLeftPaneActive ? 0 : 32);
-					VisualStateManager.GoToState(GetPane(0), IsLeftPaneActive ? ShellBorderFocusOnState : ShellBorderFocusOffState, true);
-				}
+			var isMulti = IsMultiPaneActive;
+			var activeHost = GetActiveHost();
 
-				if (GetPane(0) is ModernShellPage leftShellPage)
-				{
-					leftShellPage.RootGrid.Translation = new System.Numerics.Vector3(0, 0, IsLeftPaneActive ? 32 : 0);
-					VisualStateManager.GoToState(GetPane(1), IsLeftPaneActive ? ShellBorderFocusOffState : ShellBorderFocusOnState, true);
-				}
-			}
-			else
+			foreach (var host in _paneHosts)
 			{
-				if (GetPane(0) is ModernShellPage leftShellPage)
-					leftShellPage.RootGrid.Translation = new System.Numerics.Vector3(0, 0, 8);
+				var isActiveHost = ReferenceEquals(host, activeHost);
+				host.SetPaneState(isActiveHost, isMulti);
 
-				VisualStateManager.GoToState(GetPane(0), ShellBorderDualPaneOffState, true);
+				if (host.ActiveShellPage is ModernShellPage shellPage)
+				{
+					if (isMulti)
+					{
+						shellPage.RootGrid.Translation = new Vector3(0, 0, isActiveHost ? 16 : 0);
+						VisualStateManager.GoToState(shellPage, isActiveHost ? ShellBorderFocusOnState : ShellBorderFocusOffState, true);
+					}
+					else
+					{
+						shellPage.RootGrid.Translation = new Vector3(0, 0, 8);
+						VisualStateManager.GoToState(shellPage, ShellBorderDualPaneOffState, true);
+					}
+				}
 			}
 		}
 
@@ -639,7 +730,8 @@ namespace Files.App.Views
 			if (eventArgs.Parameter is string navPath)
 			{
 				NavParamsLeft = new() { NavPath = navPath };
-				NavParamsRight = new() { NavPath = "Home" };
+				if (_paneHosts.Count > 1)
+					NavParamsRight = new() { NavPath = "Home" };
 			}
 			else if (eventArgs.Parameter is PaneNavigationArguments paneArgs)
 			{
@@ -649,22 +741,22 @@ namespace Files.App.Views
 					SelectItem = paneArgs.LeftPaneSelectItemParam
 				};
 
-				// Creates new pane
-				if (GetPaneCount() is 1 &&
+				if (_paneHosts.Count == 1 &&
 					IsMultiPaneAvailable &&
 					paneArgs.RightPaneNavPathParam is not null)
 					AddPane();
 
-				NavParamsRight = new()
+				if (_paneHosts.Count > 1 && paneArgs.RightPaneNavPathParam is not null)
 				{
-					NavPath = paneArgs.RightPaneNavPathParam,
-					SelectItem = paneArgs.RightPaneSelectItemParam
-				};
+					NavParamsRight = new()
+					{
+						NavPath = paneArgs.RightPaneNavPathParam,
+						SelectItem = paneArgs.RightPaneSelectItemParam
+					};
+				}
 
-				ShellPaneArrangement =
-					paneArgs.ShellPaneArrangement is ShellPaneArrangement.None
-						? ShellPaneArrangement.Vertical
-						: paneArgs.ShellPaneArrangement;
+				if (paneArgs.ShellPaneArrangement is not ShellPaneArrangement.None)
+					ShellPaneArrangement = paneArgs.ShellPaneArrangement;
 			}
 
 			TabBarItemParameter = new()
@@ -674,14 +766,54 @@ namespace Files.App.Views
 				{
 					LeftPaneNavPathParam = NavParamsLeft?.NavPath,
 					LeftPaneSelectItemParam = NavParamsLeft?.SelectItem,
-					RightPaneNavPathParam = GetPaneCount() >= 2 ? NavParamsRight?.NavPath : null,
-					RightPaneSelectItemParam = GetPaneCount() >= 2 ? NavParamsRight?.SelectItem : null,
+					RightPaneNavPathParam = _paneHosts.Count >= 2 ? NavParamsRight?.NavPath : null,
+					RightPaneSelectItemParam = _paneHosts.Count >= 2 ? NavParamsRight?.SelectItem : null,
 					ShellPaneArrangement = ShellPaneArrangement,
 				}
 			};
 		}
 
-		// Event methods
+		// Host & Pane Events
+
+		private void Host_ShellPageCreated(object? sender, ModernShellPage page)
+		{
+			page.Loaded += Pane_Loaded;
+		}
+
+		private void Host_ShellPageDisposing(object? sender, ModernShellPage page)
+		{
+			page.Loaded -= Pane_Loaded;
+			page.GotFocus -= Pane_GotFocus;
+			page.RightTapped -= Pane_RightTapped;
+			page.RemoveHandler(UIElement.PointerPressedEvent, _panePointerPressedHandler);
+		}
+
+		private void Host_ActiveShellPageChanged(object? sender, ModernShellPage page)
+		{
+			if (sender is PaneTabHost host && ReferenceEquals(host, GetActiveHost()))
+				ActivePane = page;
+			else
+				ActivePane = page;
+		}
+
+		private void Host_PaneActivated(object? sender, PaneTabHost host)
+		{
+			if (host.ActiveShellPage is not null && !ReferenceEquals(ActivePane, host.ActiveShellPage))
+				ActivePane = host.ActiveShellPage;
+		}
+
+		private void Host_ClosePaneRequested(object? sender, PaneTabHost host)
+		{
+			var index = _paneHosts.IndexOf(host);
+			if (index >= 0)
+				RemovePane(index);
+		}
+
+		private void Host_TabContentChanged(object? sender, (ModernShellPage Page, TabBarItemParameter Parameter) args)
+		{
+			if (ReferenceEquals(args.Page, ActivePane))
+				Pane_ContentChanged(args.Page, args.Parameter);
+		}
 
 		public Task TabItemDragOver(object sender, DragEventArgs e)
 		{
@@ -699,8 +831,7 @@ namespace Files.App.Views
 		{
 			if (!IsCurrentInstance ||
 				draggedItem is null ||
-				(draggedItem.NavigationParameter?.NavigationParameter is PaneNavigationArguments p && !string.IsNullOrEmpty(p.RightPaneNavPathParam)) ||
-				GetPaneCount() != 1 ||
+				_paneHosts.Count >= MaxPanes ||
 				!IsMultiPaneAvailable)
 				return;
 
@@ -803,7 +934,6 @@ namespace Files.App.Views
 
 		private enum PaneDropZone { None, Left, Top, Right, Bottom }
 
-		// Overlay diagonals carve it into four triangles; the cursor's triangle picks the edge to split toward.
 		private PaneDropZone GetDropZone(DragEventArgs e)
 		{
 			var w = TabDropOverlay.ActualWidth;
@@ -854,7 +984,6 @@ namespace Files.App.Views
 
 			var visual = GetOrCreateIndicatorVisual();
 
-			// Seed a zero-size state at the cursor with flat corners (no animation) so the assignment below grows out from there.
 			if (!_indicatorInitialized)
 			{
 				var cursor = e.GetPosition(TabDropOverlay);
@@ -912,21 +1041,12 @@ namespace Files.App.Views
 			var draggedPath = (tabArgs.NavigationParameter as PaneNavigationArguments)?.LeftPaneNavPathParam
 				?? tabArgs.NavigationParameter as string
 				?? string.Empty;
-			var nearSide = zone is PaneDropZone.Left or PaneDropZone.Top;
 			var arrangement = zone is PaneDropZone.Left or PaneDropZone.Right
 				? ShellPaneArrangement.Vertical
 				: ShellPaneArrangement.Horizontal;
-			var currentPath = GetPane(0)?.TabBarItemParameter?.NavigationParameter as string ?? "Home";
 
-			OpenSecondaryPane(nearSide ? currentPath : draggedPath, arrangement);
-			if (nearSide)
-			{
-				NavParamsLeft = new() { NavPath = string.IsNullOrEmpty(draggedPath) ? "Home" : draggedPath };
-				// Override AddPane's focus on the new pane; the dropped content lives in pane 0 here.
-				ActivePane = GetPane(0);
-			}
+			AddNewPane(draggedPath, arrangement);
 
-			// Self-drop: leave the close-on-drop flag unset so the source tab survives the split.
 			if (!ReferenceEquals(_draggedTabItem?.TabItemContent, this))
 				ApplicationData.Current.LocalSettings.Values[BaseTabBar.TabDropHandledIdentifier] = true;
 		}
@@ -941,6 +1061,10 @@ namespace Files.App.Views
 		{
 			if (sender is UIElement element)
 			{
+				element.GotFocus -= Pane_GotFocus;
+				element.RightTapped -= Pane_RightTapped;
+				element.RemoveHandler(UIElement.PointerPressedEvent, _panePointerPressedHandler);
+
 				element.GotFocus += Pane_GotFocus;
 				element.RightTapped += Pane_RightTapped;
 				element.AddHandler(UIElement.PointerPressedEvent, _panePointerPressedHandler, true);
@@ -954,8 +1078,8 @@ namespace Files.App.Views
 				InitialPageType = typeof(ShellPanesPage),
 				NavigationParameter = new PaneNavigationArguments()
 				{
-					LeftPaneNavPathParam = GetPane(0)?.TabBarItemParameter?.NavigationParameter as string ?? e?.NavigationParameter as string,
-					RightPaneNavPathParam = GetPaneCount() >= 2 ? GetPane(1)?.TabBarItemParameter?.NavigationParameter as string : null,
+					LeftPaneNavPathParam = ActivePane?.TabBarItemParameter?.NavigationParameter as string ?? GetPane(0)?.TabBarItemParameter?.NavigationParameter as string ?? e?.NavigationParameter as string,
+					RightPaneNavPathParam = _paneHosts.Count >= 2 ? GetPane(1)?.TabBarItemParameter?.NavigationParameter as string : null,
 					ShellPaneArrangement = ShellPaneArrangement,
 				}
 			};
@@ -966,40 +1090,30 @@ namespace Files.App.Views
 		[DynamicWindowsRuntimeCast(typeof(DependencyObject))]
 		private void Pane_PointerPressed(object sender, PointerRoutedEventArgs e)
 		{
-			// A button cancels its press once it loses focus, so leave focus alone while one is being pressed
 			if ((e.OriginalSource as DependencyObject)?.FindAscendantOrSelf<ButtonBase>() is not null)
 				return;
 
-			// Focus pane if interaction suggests intent to focus:
-			// 1. Sender is not the currently active pane (user is switching panes), or the sender is the active pane,
-			// but the user is refocusing the pane (e.g. user taps pane to refocus while the Omnibar flyout is open)
-			// 2. AND the sender is a valid shell page not using a column-based layout
 			if (((IsMultiPaneActive && sender != ActivePane) || e.Pointer.PointerDeviceType == PointerDeviceType.Touch) && sender is IShellPage shellPage && shellPage.SlimContentPage is not ColumnsLayoutPage)
 				(sender as UIElement)?.Focus(FocusState.Pointer);
 		}
 
 		private void Pane_GotFocus(object sender, RoutedEventArgs e)
 		{
-			var isLeftPane = sender == (GetPane(0) as IShellPage);
+			if (sender is not IShellPage focusedPage)
+				return;
 
-			// Clear selection in left pane
-			if (isLeftPane && GetPane(1) is ModernShellPage secondShellPage && (secondShellPage.SlimContentPage?.IsItemSelected ?? false))
+			foreach (var pane in GetPanes())
 			{
-				secondShellPage.SlimContentPage.LockPreviewPaneContent = true;
-				secondShellPage.SlimContentPage.ItemManipulationModel.ClearSelection();
-				secondShellPage.SlimContentPage.LockPreviewPaneContent = false;
-			}
-			// Clear selection in right pane
-			else if (!isLeftPane && GetPane(0) is ModernShellPage firstShellPage && (firstShellPage.SlimContentPage?.IsItemSelected ?? false))
-			{
-				firstShellPage.SlimContentPage.LockPreviewPaneContent = true;
-				firstShellPage.SlimContentPage.ItemManipulationModel.ClearSelection();
-				firstShellPage.SlimContentPage.LockPreviewPaneContent = false;
+				if (!ReferenceEquals(pane, focusedPage) && (pane.SlimContentPage?.IsItemSelected ?? false))
+				{
+					pane.SlimContentPage.LockPreviewPaneContent = true;
+					pane.SlimContentPage.ItemManipulationModel.ClearSelection();
+					pane.SlimContentPage.LockPreviewPaneContent = false;
+				}
 			}
 
-			var newActivePane = isLeftPane ? GetPane(0) : GetPane(1);
-			if (ActivePane != (newActivePane as IShellPage))
-				ActivePane = newActivePane;
+			if (!ReferenceEquals(ActivePane, focusedPage))
+				ActivePane = focusedPage;
 		}
 
 		[DynamicWindowsRuntimeCast(typeof(UIElement))]
@@ -1015,7 +1129,7 @@ namespace Files.App.Views
 			{
 				sizer.ChangeCursor(
 					InputSystemCursor.Create(
-						ShellPaneArrangement is ShellPaneArrangement.Vertical
+						sizer.ResizeDirection == GridResizeDirection.Columns
 							? InputSystemCursorShape.SizeWestEast
 							: InputSystemCursorShape.SizeNorthSouth));
 			}
@@ -1023,33 +1137,27 @@ namespace Files.App.Views
 
 		private void Sizer_OnDoubleTapped(object sender, DoubleTappedRoutedEventArgs e)
 		{
-			if (ShellPaneArrangement is ShellPaneArrangement.Vertical)
-			{
-				var definitions = RootGrid.ColumnDefinitions.Where(x => RootGrid.ColumnDefinitions.IndexOf(x) % 2 == 0);
-				definitions?.ForEach(x => x.Width = new GridLength(1, GridUnitType.Star));
-			}
-			else
-			{
-				var definitions = RootGrid.RowDefinitions.Where(x => RootGrid.RowDefinitions.IndexOf(x) % 2 == 0);
-				definitions?.ForEach(x => x.Height = new GridLength(1, GridUnitType.Star));
-			}
+			foreach (var def in RootGrid.ColumnDefinitions.Where((_, idx) => idx % 2 == 0))
+				def.Width = new GridLength(1, GridUnitType.Star);
+
+			foreach (var def in RootGrid.RowDefinitions.Where((_, idx) => idx % 2 == 0))
+				def.Height = new GridLength(1, GridUnitType.Star);
 		}
 
 		private void Sizer_ManipulationStarted(object sender, ManipulationStartedRoutedEventArgs e)
 		{
-			this.ChangeCursor(
-				InputSystemCursor.Create(
-					ShellPaneArrangement is ShellPaneArrangement.Vertical
-						? InputSystemCursorShape.SizeWestEast
-						: InputSystemCursorShape.SizeNorthSouth));
+			if (sender is GridSplitter sizer)
+			{
+				this.ChangeCursor(
+					InputSystemCursor.Create(
+						sizer.ResizeDirection == GridResizeDirection.Columns
+							? InputSystemCursorShape.SizeWestEast
+							: InputSystemCursorShape.SizeNorthSouth));
+			}
 		}
 
 		private void Sizer_ManipulationCompleted(object sender, ManipulationCompletedRoutedEventArgs e)
 		{
-			if (GetPane(1) is ModernShellPage secondShellPage &&
-				secondShellPage.ActualWidth <= 100)
-				RemovePane(1);
-
 			this.ChangeCursor(InputSystemCursor.Create(InputSystemCursorShape.Arrow));
 		}
 
@@ -1069,25 +1177,10 @@ namespace Files.App.Views
 
 			MainWindow.Instance.SizeChanged -= MainWindow_SizeChanged;
 
-			// Dispose panes
-			foreach (var pane in GetPanes())
-			{
-				pane.Loaded -= Pane_Loaded;
-				pane.ContentChanged -= Pane_ContentChanged;
-				pane.GotFocus -= Pane_GotFocus;
-				pane.RightTapped -= Pane_RightTapped;
-				pane.RemoveHandler(UIElement.PointerPressedEvent, _panePointerPressedHandler);
-				pane.Dispose();
-			}
+			for (int i = _paneHosts.Count - 1; i >= 0; i--)
+				DisposeAndRemovePaneHost(i);
 
-			// Dispose sizers
-			foreach (var sizer in GetSizers())
-			{
-				sizer.DoubleTapped -= Sizer_OnDoubleTapped;
-				sizer.Loaded -= Sizer_Loaded;
-				sizer.ManipulationCompleted -= Sizer_ManipulationCompleted;
-				sizer.ManipulationStarted -= Sizer_ManipulationStarted;
-			}
+			ClearSplitters();
 
 			_ActivePane = null;
 			RootGrid.Children.Clear();
