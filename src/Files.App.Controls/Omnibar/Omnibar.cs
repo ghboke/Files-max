@@ -266,9 +266,11 @@ namespace Files.App.Controls
 			if (_textBoxSuggestionsPopup is null)
 				return false;
 
-			if (wantToOpen && (!IsFocused || CurrentSelectedMode?.ItemsSource is null || (CurrentSelectedMode?.ItemsSource is IList collection && collection.Count is 0)))
+			if (!wantToOpen || !IsFocused || CurrentSelectedMode?.ItemsSource is null || (CurrentSelectedMode?.ItemsSource is IList collection && collection.Count is 0))
 			{
 				_textBoxSuggestionsPopup.IsOpen = false;
+				if (_textBoxSuggestionsContainerBorder is not null)
+					_textBoxSuggestionsContainerBorder.Visibility = Visibility.Collapsed;
 
 				GlobalHelper.WriteDebugStringForOmnibar("The suggestions pop-up closed.");
 
@@ -281,11 +283,14 @@ namespace Files.App.Controls
 				_textBoxSuggestionsListView.ItemsSource = CurrentSelectedMode.ItemsSource;
 			}
 
-			_textBoxSuggestionsPopup.IsOpen = wantToOpen;
+			if (_textBoxSuggestionsContainerBorder is not null)
+				_textBoxSuggestionsContainerBorder.Visibility = Visibility.Visible;
+
+			_textBoxSuggestionsPopup.IsOpen = true;
 
 			GlobalHelper.WriteDebugStringForOmnibar("The suggestions pop-up is open.");
 
-			return false;
+			return true;
 		}
 
 		public void ChooseSuggestionItem(object obj, bool isOriginatedFromArrowKey = false)

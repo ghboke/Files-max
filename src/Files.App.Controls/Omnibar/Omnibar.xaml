@@ -85,7 +85,7 @@
 							Grid.Row="1"
 							IsLightDismissEnabled="False"
 							IsTabStop="False"
-							ShouldConstrainToRootBounds="False"
+							ShouldConstrainToRootBounds="True"
 							VerticalOffset="1">
 							<Border
 								x:Name="PART_SuggestionsContainerBorder"

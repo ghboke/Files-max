@@ -143,6 +143,7 @@ namespace Files.App.Controls
 			_isTextTypedByUser = false;
 			_isSuggestionSelectedByUser = false;
 			IsFocused = false;
+			TryToggleIsSuggestionsPopupOpen(false);
 			IsFocusedChanged?.Invoke(this, new(IsFocused));
 		}
 
