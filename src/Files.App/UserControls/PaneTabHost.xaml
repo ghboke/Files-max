@@ -4,8 +4,17 @@
 	xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
 	xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
 	xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+	xmlns:local="using:Files.App.UserControls"
 	xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
 	mc:Ignorable="d">
+
+	<UserControl.Resources>
+		<ResourceDictionary>
+			<ResourceDictionary.MergedDictionaries>
+				<ResourceDictionary Source="ms-appx:///Styles/TabBarStyles.xaml" />
+			</ResourceDictionary.MergedDictionaries>
+		</ResourceDictionary>
+	</UserControl.Resources>
 
 	<Border
 		x:Name="HostBorder"
@@ -15,71 +24,85 @@
 		CornerRadius="6">
 		<Grid>
 			<Grid.RowDefinitions>
-				<RowDefinition Height="32" />
+				<RowDefinition Height="Auto" />
 				<RowDefinition Height="*" />
 			</Grid.RowDefinitions>
 
-			<!--  Pane Tab Strip  -->
-			<Grid
-				x:Name="TabStripGrid"
+			<!--  Original Files TabView Strip per Pane  -->
+			<TabView
+				x:Name="PaneTabView"
 				Grid.Row="0"
-				Padding="4,2,4,2"
-				Background="{ThemeResource SubtleFillColorTransparentBrush}"
-				BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}"
-				BorderThickness="0,0,0,1"
-				PointerPressed="TabStripGrid_PointerPressed">
-				<Grid.ColumnDefinitions>
-					<ColumnDefinition Width="*" />
-					<ColumnDefinition Width="Auto" />
-				</Grid.ColumnDefinitions>
+				Margin="0,4,0,0"
+				Padding="0"
+				AllowDropTabs="False"
+				CanDragTabs="False"
+				CanReorderTabs="True"
+				IsAddTabButtonVisible="False"
+				PointerPressed="PaneTabView_PointerPressed"
+				SelectionChanged="PaneTabView_SelectionChanged"
+				TabCloseRequested="PaneTabView_TabCloseRequested"
+				TabItemsSource="{x:Bind Tabs, Mode=OneWay}"
+				TabWidthMode="Equal">
 
-				<ScrollViewer
-					x:Name="TabScrollViewer"
-					Grid.Column="0"
-					HorizontalScrollBarVisibility="Hidden"
-					HorizontalScrollMode="Enabled"
-					PointerWheelChanged="TabScrollViewer_PointerWheelChanged"
-					VerticalScrollBarVisibility="Disabled"
-					VerticalScrollMode="Disabled">
-					<StackPanel
-						x:Name="TabsStackPanel"
-						Orientation="Horizontal"
-						Spacing="2" />
-				</ScrollViewer>
+				<TabView.TabItemTemplate>
+					<DataTemplate x:DataType="local:PaneTabEntry">
+						<TabViewItem
+							Header="{x:Bind Title, Mode=OneWay}"
+							IconSource="{x:Bind IconSource, Mode=OneWay}"
+							IsClosable="{x:Bind IsClosable, Mode=OneWay}"
+							Loaded="TabViewItem_Loaded"
+							PointerPressed="TabViewItem_PointerPressed"
+							Style="{StaticResource TabBarItemStyle}"
+							ToolTipService.Placement="Bottom"
+							ToolTipService.ToolTip="{x:Bind ToolTipPath, Mode=OneWay}" />
+					</DataTemplate>
+				</TabView.TabItemTemplate>
 
-				<StackPanel
-					Grid.Column="1"
-					Margin="4,0,0,0"
-					VerticalAlignment="Center"
-					Orientation="Horizontal"
-					Spacing="2">
-					<Button
-						x:Name="AddTabButton"
-						Width="24"
-						Height="24"
-						Padding="0"
-						Background="Transparent"
-						BorderThickness="0"
-						Click="AddTabButton_Click"
-						IsTabStop="False"
-						ToolTipService.ToolTip="新建窗格标签 (Ctrl+T)">
-						<FontIcon FontSize="11" Glyph="&#xE710;" />
-					</Button>
-					<Button
-						x:Name="ClosePaneButton"
-						Width="24"
-						Height="24"
-						Padding="0"
-						Background="Transparent"
-						BorderThickness="0"
-						Click="ClosePaneButton_Click"
-						IsTabStop="False"
-						ToolTipService.ToolTip="关闭此窗格"
-						Visibility="Collapsed">
-						<FontIcon FontSize="10" Glyph="&#xE8BB;" />
-					</Button>
-				</StackPanel>
-			</Grid>
+				<TabView.TabStripFooter>
+					<Grid Padding="2,0,4,0">
+						<Grid.ColumnDefinitions>
+							<ColumnDefinition Width="Auto" />
+							<ColumnDefinition Width="*" />
+							<ColumnDefinition Width="Auto" />
+						</Grid.ColumnDefinitions>
+
+						<Button
+							x:Name="AddTabButton"
+							Grid.Column="0"
+							Width="30"
+							Height="30"
+							Padding="0"
+							HorizontalAlignment="Left"
+							VerticalAlignment="Center"
+							Background="Transparent"
+							BorderThickness="0"
+							Click="AddTabButton_Click"
+							IsTabStop="False"
+							ToolTipService.Placement="Bottom"
+							ToolTipService.ToolTip="新建窗格标签 (Ctrl+T)">
+							<FontIcon FontSize="12" Glyph="&#xE710;" />
+						</Button>
+
+						<Button
+							x:Name="ClosePaneButton"
+							Grid.Column="2"
+							Width="28"
+							Height="28"
+							Padding="0"
+							HorizontalAlignment="Right"
+							VerticalAlignment="Center"
+							Background="Transparent"
+							BorderThickness="0"
+							Click="ClosePaneButton_Click"
+							IsTabStop="False"
+							ToolTipService.Placement="Bottom"
+							ToolTipService.ToolTip="关闭此窗格"
+							Visibility="Collapsed">
+							<FontIcon FontSize="11" Glyph="&#xE8BB;" />
+						</Button>
+					</Grid>
+				</TabView.TabStripFooter>
+			</TabView>
 
 			<!--  Tab Content Container  -->
 			<Grid x:Name="ContentHost" Grid.Row="1" />

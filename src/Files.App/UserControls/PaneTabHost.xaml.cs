@@ -1,55 +1,67 @@
 // Copyright (c) Files Community
 // Licensed under the MIT License.
 
-using Microsoft.UI.Input;
+using CommunityToolkit.WinUI;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
+using WinRT;
 
 namespace Files.App.UserControls
 {
-	public sealed class PaneTabEntry
+	public sealed partial class PaneTabEntry : ObservableObject
 	{
 		public ModernShellPage ShellPage { get; }
-		public Border TabRoot { get; }
-		public FontIcon Icon { get; }
-		public TextBlock TitleText { get; }
-		public Button CloseButton { get; }
 
+		private string _title;
 		public string Title
 		{
-			get => TitleText.Text;
-			set => TitleText.Text = value;
+			get => _title;
+			set => SetProperty(ref _title, value);
 		}
 
+		private string _toolTipPath;
 		public string ToolTipPath
 		{
-			get => ToolTipService.GetToolTip(TabRoot) as string ?? string.Empty;
-			set => ToolTipService.SetToolTip(TabRoot, value);
+			get => _toolTipPath;
+			set => SetProperty(ref _toolTipPath, value);
 		}
 
-		public PaneTabEntry(ModernShellPage shellPage, Border tabRoot, FontIcon icon, TextBlock titleText, Button closeButton)
+		private IconSource? _iconSource;
+		public IconSource? IconSource
+		{
+			get => _iconSource;
+			set => SetProperty(ref _iconSource, value);
+		}
+
+		private bool _isClosable = true;
+		public bool IsClosable
+		{
+			get => _isClosable;
+			set => SetProperty(ref _isClosable, value);
+		}
+
+		public PaneTabEntry(ModernShellPage shellPage, string title, string toolTipPath, IconSource iconSource)
 		{
 			ShellPage = shellPage;
-			TabRoot = tabRoot;
-			Icon = icon;
-			TitleText = titleText;
-			CloseButton = closeButton;
+			_title = title;
+			_toolTipPath = toolTipPath;
+			_iconSource = iconSource;
 		}
 	}
 
 	public sealed partial class PaneTabHost : UserControl, IDisposable
 	{
 		private readonly IShellPanesPage _paneHolder;
-		private readonly List<PaneTabEntry> _tabs = [];
 		private PaneTabEntry? _selectedTab;
 		private bool _isActivePane;
 		private bool _isMultiPane;
+		private bool _isUpdatingSelection;
 
+		public ObservableCollection<PaneTabEntry> Tabs { get; } = [];
 		public ModernShellPage? ActiveShellPage => _selectedTab?.ShellPage;
-		public IReadOnlyList<PaneTabEntry> Tabs => _tabs;
-		public int TabCount => _tabs.Count;
+		public int TabCount => Tabs.Count;
 
 		public event EventHandler<ModernShellPage>? ActiveShellPageChanged;
 		public event EventHandler<PaneTabHost>? PaneActivated;
@@ -70,7 +82,7 @@ namespace Files.App.UserControls
 			_isMultiPane = isMultiPane;
 			ClosePaneButton.Visibility = isMultiPane ? Visibility.Visible : Visibility.Collapsed;
 			UpdateHostBorderVisual();
-			UpdateTabVisuals();
+			UpdateClosableState();
 		}
 
 		public ModernShellPage AddTab(string? navPath = null, string? selectItem = null, bool activate = true)
@@ -79,9 +91,13 @@ namespace Files.App.UserControls
 			var page = new ModernShellPage() { PaneHolder = _paneHolder };
 			page.ContentChanged += Page_ContentChanged;
 
-			var entry = CreateTabVisual(page, targetPath);
-			_tabs.Add(entry);
-			TabsStackPanel.Children.Add(entry.TabRoot);
+			var entry = new PaneTabEntry(
+				page,
+				FormatTabTitle(targetPath),
+				targetPath,
+				CreateIconSource(targetPath));
+
+			Tabs.Add(entry);
 
 			page.Visibility = Visibility.Collapsed;
 			ContentHost.Children.Add(page);
@@ -97,7 +113,7 @@ namespace Files.App.UserControls
 			if (activate || _selectedTab is null)
 				SelectTab(entry, raisePaneActivated: activate);
 
-			UpdateTabVisuals();
+			UpdateClosableState();
 			return page;
 		}
 
@@ -115,16 +131,27 @@ namespace Files.App.UserControls
 
 		public void SelectTab(PaneTabEntry entry, bool raisePaneActivated = true)
 		{
-			if (!_tabs.Contains(entry))
+			if (!Tabs.Contains(entry))
 				return;
 
 			var changed = !ReferenceEquals(_selectedTab, entry);
 			_selectedTab = entry;
 
-			foreach (var tab in _tabs)
-				tab.ShellPage.Visibility = ReferenceEquals(tab, entry) ? Visibility.Visible : Visibility.Collapsed;
+			if (!ReferenceEquals(PaneTabView.SelectedItem, entry))
+			{
+				_isUpdatingSelection = true;
+				try
+				{
+					PaneTabView.SelectedItem = entry;
+				}
+				finally
+				{
+					_isUpdatingSelection = false;
+				}
+			}
 
-			UpdateTabVisuals();
+			foreach (var tab in Tabs)
+				tab.ShellPage.Visibility = ReferenceEquals(tab, entry) ? Visibility.Visible : Visibility.Collapsed;
 
 			if (changed)
 				ActiveShellPageChanged?.Invoke(this, entry.ShellPage);
@@ -135,28 +162,28 @@ namespace Files.App.UserControls
 
 		public void SelectNextTab()
 		{
-			if (_tabs.Count <= 1 || _selectedTab is null)
+			if (Tabs.Count <= 1 || _selectedTab is null)
 				return;
 
-			var index = _tabs.IndexOf(_selectedTab);
-			SelectTab(_tabs[(index + 1) % _tabs.Count]);
+			var index = Tabs.IndexOf(_selectedTab);
+			SelectTab(Tabs[(index + 1) % Tabs.Count]);
 		}
 
 		public void SelectPreviousTab()
 		{
-			if (_tabs.Count <= 1 || _selectedTab is null)
+			if (Tabs.Count <= 1 || _selectedTab is null)
 				return;
 
-			var index = _tabs.IndexOf(_selectedTab);
-			SelectTab(_tabs[(index - 1 + _tabs.Count) % _tabs.Count]);
+			var index = Tabs.IndexOf(_selectedTab);
+			SelectTab(Tabs[(index - 1 + Tabs.Count) % Tabs.Count]);
 		}
 
 		public bool SelectTabByIndex(int index)
 		{
-			if (index < 0 || index >= _tabs.Count)
+			if (index < 0 || index >= Tabs.Count)
 				return false;
 
-			SelectTab(_tabs[index]);
+			SelectTab(Tabs[index]);
 			return true;
 		}
 
@@ -167,11 +194,11 @@ namespace Files.App.UserControls
 
 		public bool CloseTab(PaneTabEntry entry)
 		{
-			var index = _tabs.IndexOf(entry);
+			var index = Tabs.IndexOf(entry);
 			if (index < 0)
 				return false;
 
-			if (_tabs.Count == 1)
+			if (Tabs.Count == 1)
 			{
 				if (_isMultiPane)
 				{
@@ -183,8 +210,17 @@ namespace Files.App.UserControls
 			}
 
 			var wasSelected = ReferenceEquals(_selectedTab, entry);
-			_tabs.RemoveAt(index);
-			TabsStackPanel.Children.Remove(entry.TabRoot);
+
+			_isUpdatingSelection = true;
+			try
+			{
+				Tabs.RemoveAt(index);
+			}
+			finally
+			{
+				_isUpdatingSelection = false;
+			}
+
 			ContentHost.Children.Remove(entry.ShellPage);
 
 			entry.ShellPage.ContentChanged -= Page_ContentChanged;
@@ -193,100 +229,23 @@ namespace Files.App.UserControls
 
 			if (wasSelected)
 			{
-				var nextIndex = Math.Min(index, _tabs.Count - 1);
+				var nextIndex = Math.Min(index, Tabs.Count - 1);
 				_selectedTab = null;
-				SelectTab(_tabs[nextIndex]);
-			}
-			else
-			{
-				UpdateTabVisuals();
+				SelectTab(Tabs[nextIndex]);
 			}
 
+			UpdateClosableState();
 			return true;
 		}
 
 		public bool ContainsShellPage(IShellPage? shellPage)
 		{
-			return shellPage is not null && _tabs.Any(t => ReferenceEquals(t.ShellPage, shellPage));
+			return shellPage is not null && Tabs.Any(t => ReferenceEquals(t.ShellPage, shellPage));
 		}
 
 		public IEnumerable<ModernShellPage> GetAllShellPages()
 		{
-			return _tabs.Select(t => t.ShellPage);
-		}
-
-		private PaneTabEntry CreateTabVisual(ModernShellPage page, string initialPath)
-		{
-			var icon = new FontIcon
-			{
-				FontSize = 12,
-				Glyph = IsHomePath(initialPath) ? "\uE80F" : "\uE8B7",
-				VerticalAlignment = VerticalAlignment.Center
-			};
-
-			var title = new TextBlock
-			{
-				Text = FormatTabTitle(initialPath),
-				FontSize = 12,
-				MaxWidth = 140,
-				TextTrimming = TextTrimming.CharacterEllipsis,
-				VerticalAlignment = VerticalAlignment.Center
-			};
-
-			var closeBtn = new Button
-			{
-				Width = 18,
-				Height = 18,
-				Padding = new Thickness(0),
-				Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent),
-				BorderThickness = new Thickness(0),
-				IsTabStop = false,
-				VerticalAlignment = VerticalAlignment.Center,
-				Content = new FontIcon { FontSize = 9, Glyph = "\uE711" }
-			};
-
-			var row = new StackPanel
-			{
-				Orientation = Orientation.Horizontal,
-				Spacing = 6,
-				VerticalAlignment = VerticalAlignment.Center
-			};
-			row.Children.Add(icon);
-			row.Children.Add(title);
-			row.Children.Add(closeBtn);
-
-			var border = new Border
-			{
-				Padding = new Thickness(8, 2, 4, 2),
-				Height = 26,
-				CornerRadius = new CornerRadius(4),
-				BorderThickness = new Thickness(1),
-				Child = row
-			};
-
-			var entry = new PaneTabEntry(page, border, icon, title, closeBtn);
-			entry.ToolTipPath = initialPath;
-
-			border.PointerPressed += (_, e) =>
-			{
-				var point = e.GetCurrentPoint(border);
-				if (point.Properties.IsMiddleButtonPressed)
-				{
-					e.Handled = true;
-					CloseTab(entry);
-					return;
-				}
-
-				if (point.Properties.IsLeftButtonPressed)
-				{
-					SelectTab(entry, raisePaneActivated: true);
-					e.Handled = true;
-				}
-			};
-
-			closeBtn.Click += (_, _) => CloseTab(entry);
-
-			return entry;
+			return Tabs.Select(t => t.ShellPage);
 		}
 
 		private void Page_ContentChanged(object? sender, TabBarItemParameter e)
@@ -294,7 +253,7 @@ namespace Files.App.UserControls
 			if (sender is not ModernShellPage page)
 				return;
 
-			var entry = _tabs.FirstOrDefault(t => ReferenceEquals(t.ShellPage, page));
+			var entry = Tabs.FirstOrDefault(t => ReferenceEquals(t.ShellPage, page));
 			if (entry is not null)
 			{
 				var path = e?.NavigationParameter as string ?? page.ShellViewModel?.WorkingDirectory;
@@ -309,7 +268,15 @@ namespace Files.App.UserControls
 			var displayPath = string.IsNullOrEmpty(path) ? "Home" : path;
 			entry.Title = FormatTabTitle(displayPath);
 			entry.ToolTipPath = displayPath;
-			entry.Icon.Glyph = IsHomePath(displayPath) ? "\uE80F" : "\uE8B7";
+			entry.IconSource = CreateIconSource(displayPath);
+		}
+
+		private static FontIconSource CreateIconSource(string? path)
+		{
+			return new FontIconSource
+			{
+				Glyph = IsHomePath(path) ? "\uE80F" : "\uE8B7"
+			};
 		}
 
 		private static bool IsHomePath(string? path)
@@ -330,22 +297,11 @@ namespace Files.App.UserControls
 			return string.IsNullOrEmpty(name) ? path : name;
 		}
 
-		private void UpdateTabVisuals()
+		private void UpdateClosableState()
 		{
-			var activeBg = Application.Current.Resources["ControlFillColorDefaultBrush"] as Brush;
-			var activeBorder = Application.Current.Resources["ControlStrokeColorDefaultBrush"] as Brush;
-			var inactiveBg = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
-			var inactiveBorder = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
-			var showClose = _tabs.Count > 1 || _isMultiPane;
-
-			foreach (var tab in _tabs)
-			{
-				var selected = ReferenceEquals(tab, _selectedTab);
-				tab.TabRoot.Background = selected ? activeBg : inactiveBg;
-				tab.TabRoot.BorderBrush = selected ? activeBorder : inactiveBorder;
-				tab.TitleText.FontWeight = selected ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal;
-				tab.CloseButton.Visibility = showClose ? Visibility.Visible : Visibility.Collapsed;
-			}
+			var closable = Tabs.Count > 1 || _isMultiPane;
+			foreach (var tab in Tabs)
+				tab.IsClosable = closable;
 		}
 
 		private void UpdateHostBorderVisual()
@@ -362,6 +318,46 @@ namespace Files.App.UserControls
 			}
 		}
 
+		[DynamicWindowsRuntimeCast(typeof(TabViewItem))]
+		[DynamicWindowsRuntimeCast(typeof(ContentControl))]
+		private void TabViewItem_Loaded(object sender, RoutedEventArgs e)
+		{
+			if (sender is TabViewItem tvi && tvi.FindDescendant("IconControl") is ContentControl control)
+			{
+				control.Content = tvi.IconSource?.CreateIconElement();
+				tvi.RegisterPropertyChangedCallback(TabViewItem.IconSourceProperty, (s, _) =>
+				{
+					if (s is TabViewItem tabViewItem && tabViewItem.FindDescendant("IconControl") is ContentControl iconControl)
+						iconControl.Content = tabViewItem.IconSource?.CreateIconElement();
+				});
+			}
+		}
+
+		private void TabViewItem_PointerPressed(object sender, PointerRoutedEventArgs e)
+		{
+			PaneActivated?.Invoke(this, this);
+		}
+
+		private void PaneTabView_SelectionChanged(object sender, SelectionChangedEventArgs e)
+		{
+			if (_isUpdatingSelection)
+				return;
+
+			if (PaneTabView.SelectedItem is PaneTabEntry entry)
+				SelectTab(entry, raisePaneActivated: true);
+		}
+
+		private void PaneTabView_TabCloseRequested(TabView sender, TabViewTabCloseRequestedEventArgs args)
+		{
+			if (args.Item is PaneTabEntry entry)
+				DispatcherQueue.TryEnqueue(() => CloseTab(entry));
+		}
+
+		private void PaneTabView_PointerPressed(object sender, PointerRoutedEventArgs e)
+		{
+			PaneActivated?.Invoke(this, this);
+		}
+
 		private void AddTabButton_Click(object sender, RoutedEventArgs e)
 		{
 			var currentPath = ActiveShellPage?.ShellViewModel?.WorkingDirectory
@@ -375,30 +371,17 @@ namespace Files.App.UserControls
 			ClosePaneRequested?.Invoke(this, this);
 		}
 
-		private void TabStripGrid_PointerPressed(object sender, PointerRoutedEventArgs e)
-		{
-			PaneActivated?.Invoke(this, this);
-		}
-
-		private void TabScrollViewer_PointerWheelChanged(object sender, PointerRoutedEventArgs e)
-		{
-			var delta = e.GetCurrentPoint(TabScrollViewer).Properties.MouseWheelDelta;
-			TabScrollViewer.ChangeView(TabScrollViewer.HorizontalOffset - delta, null, null);
-			e.Handled = true;
-		}
-
 		public void Dispose()
 		{
-			foreach (var tab in _tabs)
+			foreach (var tab in Tabs)
 			{
 				tab.ShellPage.ContentChanged -= Page_ContentChanged;
 				ShellPageDisposing?.Invoke(this, tab.ShellPage);
 				tab.ShellPage.Dispose();
 			}
 
-			_tabs.Clear();
+			Tabs.Clear();
 			_selectedTab = null;
-			TabsStackPanel.Children.Clear();
 			ContentHost.Children.Clear();
 		}
 	}
