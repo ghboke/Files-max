@@ -16,96 +16,107 @@
 		</ResourceDictionary>
 	</UserControl.Resources>
 
-	<Border
-		x:Name="HostBorder"
-		Background="{ThemeResource LayerFillColorDefaultBrush}"
-		BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-		BorderThickness="1"
-		CornerRadius="6">
-		<Grid>
-			<Grid.RowDefinitions>
-				<RowDefinition Height="Auto" />
-				<RowDefinition Height="*" />
-			</Grid.RowDefinitions>
+	<Grid>
+		<Border
+			x:Name="HostBorder"
+			Background="{ThemeResource LayerFillColorDefaultBrush}"
+			BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+			BorderThickness="1"
+			CornerRadius="6">
+			<Grid>
+				<Grid.RowDefinitions>
+					<RowDefinition Height="Auto" />
+					<RowDefinition Height="*" />
+				</Grid.RowDefinitions>
 
-			<!--  Original Files TabView Strip per Pane  -->
-			<TabView
-				x:Name="PaneTabView"
-				Grid.Row="0"
-				Margin="0,4,0,0"
-				Padding="0"
-				AllowDropTabs="False"
-				CanDragTabs="False"
-				CanReorderTabs="True"
-				IsAddTabButtonVisible="False"
-				PointerPressed="PaneTabView_PointerPressed"
-				SelectionChanged="PaneTabView_SelectionChanged"
-				TabCloseRequested="PaneTabView_TabCloseRequested"
-				TabItemsSource="{x:Bind Tabs, Mode=OneWay}"
-				TabWidthMode="Equal">
+				<!--  Original Files TabView Strip per Pane  -->
+				<TabView
+					x:Name="PaneTabView"
+					Grid.Row="0"
+					Margin="0,4,0,0"
+					Padding="0"
+					AllowDropTabs="False"
+					CanDragTabs="False"
+					CanReorderTabs="True"
+					IsAddTabButtonVisible="False"
+					PointerPressed="PaneTabView_PointerPressed"
+					SelectionChanged="PaneTabView_SelectionChanged"
+					TabCloseRequested="PaneTabView_TabCloseRequested"
+					TabItemsSource="{x:Bind Tabs, Mode=OneWay}"
+					TabWidthMode="Equal">
 
-				<TabView.TabItemTemplate>
-					<DataTemplate x:DataType="local:PaneTabEntry">
-						<TabViewItem
-							Header="{x:Bind Title, Mode=OneWay}"
-							IconSource="{x:Bind IconSource, Mode=OneWay}"
-							IsClosable="{x:Bind IsClosable, Mode=OneWay}"
-							Loaded="TabViewItem_Loaded"
-							PointerPressed="TabViewItem_PointerPressed"
-							Style="{StaticResource TabBarItemStyle}"
-							ToolTipService.Placement="Bottom"
-							ToolTipService.ToolTip="{x:Bind ToolTipPath, Mode=OneWay}" />
-					</DataTemplate>
-				</TabView.TabItemTemplate>
+					<TabView.TabItemTemplate>
+						<DataTemplate x:DataType="local:PaneTabEntry">
+							<TabViewItem
+								Header="{x:Bind Title, Mode=OneWay}"
+								IconSource="{x:Bind IconSource, Mode=OneWay}"
+								IsClosable="{x:Bind IsClosable, Mode=OneWay}"
+								Loaded="TabViewItem_Loaded"
+								PointerPressed="TabViewItem_PointerPressed"
+								Style="{StaticResource TabBarItemStyle}"
+								ToolTipService.Placement="Bottom"
+								ToolTipService.ToolTip="{x:Bind ToolTipPath, Mode=OneWay}" />
+						</DataTemplate>
+					</TabView.TabItemTemplate>
 
-				<TabView.TabStripFooter>
-					<Grid Padding="2,0,4,0">
-						<Grid.ColumnDefinitions>
-							<ColumnDefinition Width="Auto" />
-							<ColumnDefinition Width="*" />
-							<ColumnDefinition Width="Auto" />
-						</Grid.ColumnDefinitions>
+					<TabView.TabStripFooter>
+						<Grid Padding="2,0,4,0">
+							<Grid.ColumnDefinitions>
+								<ColumnDefinition Width="Auto" />
+								<ColumnDefinition Width="*" />
+								<ColumnDefinition Width="Auto" />
+							</Grid.ColumnDefinitions>
 
-						<Button
-							x:Name="AddTabButton"
-							Grid.Column="0"
-							Width="30"
-							Height="30"
-							Padding="0"
-							HorizontalAlignment="Left"
-							VerticalAlignment="Center"
-							Background="Transparent"
-							BorderThickness="0"
-							Click="AddTabButton_Click"
-							IsTabStop="False"
-							ToolTipService.Placement="Bottom"
-							ToolTipService.ToolTip="新建窗格标签 (Ctrl+T)">
-							<FontIcon FontSize="12" Glyph="&#xE710;" />
-						</Button>
+							<Button
+								x:Name="AddTabButton"
+								Grid.Column="0"
+								Width="30"
+								Height="30"
+								Padding="0"
+								HorizontalAlignment="Left"
+								VerticalAlignment="Center"
+								Background="Transparent"
+								BorderThickness="0"
+								Click="AddTabButton_Click"
+								IsTabStop="False"
+								ToolTipService.Placement="Bottom"
+								ToolTipService.ToolTip="新建窗格标签 (Ctrl+T)">
+								<FontIcon FontSize="12" Glyph="&#xE710;" />
+							</Button>
 
-						<Button
-							x:Name="ClosePaneButton"
-							Grid.Column="2"
-							Width="28"
-							Height="28"
-							Padding="0"
-							HorizontalAlignment="Right"
-							VerticalAlignment="Center"
-							Background="Transparent"
-							BorderThickness="0"
-							Click="ClosePaneButton_Click"
-							IsTabStop="False"
-							ToolTipService.Placement="Bottom"
-							ToolTipService.ToolTip="关闭此窗格"
-							Visibility="Collapsed">
-							<FontIcon FontSize="11" Glyph="&#xE8BB;" />
-						</Button>
-					</Grid>
-				</TabView.TabStripFooter>
-			</TabView>
+							<Button
+								x:Name="ClosePaneButton"
+								Grid.Column="2"
+								Width="28"
+								Height="28"
+								Padding="0"
+								HorizontalAlignment="Right"
+								VerticalAlignment="Center"
+								Background="Transparent"
+								BorderThickness="0"
+								Click="ClosePaneButton_Click"
+								IsTabStop="False"
+								ToolTipService.Placement="Bottom"
+								ToolTipService.ToolTip="关闭此窗格"
+								Visibility="Collapsed">
+								<FontIcon FontSize="11" Glyph="&#xE8BB;" />
+							</Button>
+						</Grid>
+					</TabView.TabStripFooter>
+				</TabView>
 
-			<!--  Tab Content Container  -->
-			<Grid x:Name="ContentHost" Grid.Row="1" />
-		</Grid>
-	</Border>
+				<!--  Tab Content Container  -->
+				<Grid x:Name="ContentHost" Grid.Row="1" />
+			</Grid>
+		</Border>
+
+		<!--  Non-layout-affecting active pane highlight border overlay  -->
+		<Border
+			x:Name="ActiveBorderOverlay"
+			BorderBrush="{ThemeResource AccentFillColorDefaultBrush}"
+			BorderThickness="2"
+			CornerRadius="6"
+			IsHitTestVisible="False"
+			Opacity="0" />
+	</Grid>
 </UserControl>

@@ -306,16 +306,7 @@ namespace Files.App.UserControls
 
 		private void UpdateHostBorderVisual()
 		{
-			if (_isMultiPane && _isActivePane)
-			{
-				HostBorder.BorderBrush = Application.Current.Resources["AccentFillColorDefaultBrush"] as Brush;
-				HostBorder.BorderThickness = new Thickness(1.5);
-			}
-			else
-			{
-				HostBorder.BorderBrush = Application.Current.Resources["CardStrokeColorDefaultBrush"] as Brush;
-				HostBorder.BorderThickness = new Thickness(1);
-			}
+			ActiveBorderOverlay.Opacity = (_isMultiPane && _isActivePane) ? 1 : 0;
 		}
 
 		[DynamicWindowsRuntimeCast(typeof(TabViewItem))]
