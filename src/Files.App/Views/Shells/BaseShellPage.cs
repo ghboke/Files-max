@@ -124,8 +124,7 @@ namespace Files.App.Views.Shells
 			userSettingsService.AppearanceSettingsService.ShowStatusBar &&
 			CurrentPageType != typeof(HomePage) &&
 			CurrentPageType != typeof(ReleaseNotesPage) &&
-			CurrentPageType != typeof(SettingsPage) &&
-			(PaneHolder is null || !PaneHolder.IsMultiPaneActive || Equals(PaneHolder.ActivePane, this));
+			CurrentPageType != typeof(SettingsPage);
 
 		protected TabBarItemParameter? _TabItemArguments;
 		public TabBarItemParameter? TabBarItemParameter

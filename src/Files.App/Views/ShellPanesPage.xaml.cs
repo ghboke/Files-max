@@ -707,16 +707,11 @@ namespace Files.App.Views
 
 				if (host.ActiveShellPage is ModernShellPage shellPage)
 				{
+					shellPage.RootGrid.Translation = Vector3.Zero;
 					if (isMulti)
-					{
-						shellPage.RootGrid.Translation = new Vector3(0, 0, isActiveHost ? 16 : 0);
 						VisualStateManager.GoToState(shellPage, isActiveHost ? ShellBorderFocusOnState : ShellBorderFocusOffState, true);
-					}
 					else
-					{
-						shellPage.RootGrid.Translation = new Vector3(0, 0, 8);
 						VisualStateManager.GoToState(shellPage, ShellBorderDualPaneOffState, true);
-					}
 				}
 			}
 		}
