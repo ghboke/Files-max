@@ -770,6 +770,9 @@
 			<Setter Property="HorizontalContentAlignment" Value="Stretch" />
 			<Setter Property="HorizontalAlignment" Value="Stretch" />
 			<Setter Property="MinHeight" Value="1" />
+			<Setter Property="UseSystemFocusVisuals" Value="False" />
+			<Setter Property="FocusVisualPrimaryThickness" Value="0" />
+			<Setter Property="FocusVisualSecondaryThickness" Value="0" />
 			<Setter Property="Template">
 				<Setter.Value>
 					<ControlTemplate TargetType="GridViewItem">
@@ -840,6 +843,9 @@
 			<Setter Property="HorizontalAlignment" Value="Stretch" />
 			<Setter Property="MinHeight" Value="1" />
 			<Setter Property="Margin" Value="0" />
+			<Setter Property="UseSystemFocusVisuals" Value="False" />
+			<Setter Property="FocusVisualPrimaryThickness" Value="0" />
+			<Setter Property="FocusVisualSecondaryThickness" Value="0" />
 			<Setter Property="Template">
 				<Setter.Value>
 					<ControlTemplate TargetType="GridViewItem">
@@ -910,6 +916,9 @@
 			<Setter Property="HorizontalContentAlignment" Value="Stretch" />
 			<Setter Property="HorizontalAlignment" Value="Stretch" />
 			<Setter Property="MinHeight" Value="1" />
+			<Setter Property="UseSystemFocusVisuals" Value="False" />
+			<Setter Property="FocusVisualPrimaryThickness" Value="0" />
+			<Setter Property="FocusVisualSecondaryThickness" Value="0" />
 			<Setter Property="Template">
 				<Setter.Value>
 					<ControlTemplate TargetType="GridViewItem">
