@@ -8,17 +8,39 @@ namespace Files.App.Services
 		[Obsolete("See IStartMenuService for further information.")]
 		public bool IsPinned(string itemPath)
 		{
-			var tileId = GetNativeTileId(itemPath);
-			return SecondaryTile.Exists(tileId);
+#if UNPACKAGED_BUILD
+			// SecondaryTile requires MSIX package identity and throws COMException (0x80070490) in unpackaged builds
+			return false;
+#else
+			try
+			{
+				var tileId = GetNativeTileId(itemPath);
+				return SecondaryTile.Exists(tileId);
+			}
+			catch
+			{
+				return false;
+			}
+#endif
 		}
 
 		/// <inheritdoc/>
 		public Task<bool> IsPinnedAsync(IStorable storable)
 		{
-			var tileId = GetNativeTileId(storable.Id);
-			var exists = SecondaryTile.Exists(tileId);
-
-			return Task.FromResult(exists);
+#if UNPACKAGED_BUILD
+			return Task.FromResult(false);
+#else
+			try
+			{
+				var tileId = GetNativeTileId(storable.Id);
+				var exists = SecondaryTile.Exists(tileId);
+				return Task.FromResult(exists);
+			}
+			catch
+			{
+				return Task.FromResult(false);
+			}
+#endif
 		}
 
 		/// <inheritdoc/>
@@ -61,10 +83,20 @@ namespace Files.App.Services
 		/// <inheritdoc/>
 		public async Task UnpinAsync(IStorable storable)
 		{
-			var startScreen = StartScreenManager.GetDefault();
-			var tileId = GetNativeTileId(storable.Id);
+#if UNPACKAGED_BUILD
+			await Task.CompletedTask;
+#else
+			try
+			{
+				var startScreen = StartScreenManager.GetDefault();
+				var tileId = GetNativeTileId(storable.Id);
 
-			await startScreen.TryRemoveSecondaryTileAsync(tileId);
+				await startScreen.TryRemoveSecondaryTileAsync(tileId);
+			}
+			catch
+			{
+			}
+#endif
 		}
 
 		private static string GetNativeTileId(string id)
