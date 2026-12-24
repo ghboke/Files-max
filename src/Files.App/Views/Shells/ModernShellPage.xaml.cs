@@ -101,14 +101,74 @@ namespace Files.App.Views.Shells
 				NavParams = navParams;
 		}
 
+		private NavigationArguments? _currentNavArgs;
+		private bool _hasInPlaceNavSinceFrameNav;
+
+		private static bool IsInPlaceLayoutType(Type? pageType)
+			=> pageType == typeof(DetailsLayoutPage) || pageType == typeof(GridLayoutPage);
+
+		private void ExecuteInPlaceNavigation(BaseLayoutPage currentPage, NavigationArguments args)
+		{
+			_currentNavArgs = args;
+			_hasInPlaceNavSinceFrameNav = true;
+
+			currentPage.NavigateInPlace(args);
+
+			ToolbarViewModel.UpdateAdditionalActions();
+			currentPage.ResetItemOpacity();
+
+			var isTagSearch = args.NavPathParam is not null && args.NavPathParam.StartsWith("tag:");
+			TabBarItemParameter = new()
+			{
+				InitialPageType = typeof(ModernShellPage),
+				NavigationParameter = args.IsSearchResultPage && !isTagSearch ? args.SearchPathParam : args.NavPathParam
+			};
+
+			if (args.IsSearchResultPage == false)
+				ShellViewModel!.IsSearchResults = false;
+
+			_navigationInteractionTracker.CanNavigateBackward = CanNavigateBackward;
+			_navigationInteractionTracker.CanNavigateForward = CanNavigateForward;
+		}
+
+		private void NavigateFrameOrInPlace(Type? sourcePageType, NavigationArguments args)
+		{
+			if (sourcePageType is not null &&
+				IsInPlaceLayoutType(sourcePageType) &&
+				ItemDisplayFrame.Content is BaseLayoutPage currentPage &&
+				currentPage.GetType() == sourcePageType &&
+				!args.IsLayoutSwitch &&
+				!args.IsSearchResultPage &&
+				!(_currentNavArgs?.IsSearchResultPage ?? false) &&
+				_currentNavArgs is not null)
+			{
+				ItemDisplayFrame.BackStack.Add(new PageStackEntry(sourcePageType, _currentNavArgs, new SuppressNavigationTransitionInfo()));
+				ItemDisplayFrame.ForwardStack.Clear();
+				ExecuteInPlaceNavigation(currentPage, args);
+				return;
+			}
+
+			var prevNavArgs = _currentNavArgs;
+			var prevPageType = ItemDisplayFrame.CurrentSourcePageType;
+			var needsBackStackFix = _hasInPlaceNavSinceFrameNav && prevNavArgs is not null && prevPageType is not null;
+
+			ItemDisplayFrame.Navigate(sourcePageType, args, new SuppressNavigationTransitionInfo());
+
+			if (needsBackStackFix && ItemDisplayFrame.BackStack.Count > 0)
+			{
+				ItemDisplayFrame.BackStack[^1] = new PageStackEntry(prevPageType!, prevNavArgs, new SuppressNavigationTransitionInfo());
+			}
+		}
+
 		protected override void ShellPage_NavigationRequested(object sender, PathNavigationEventArgs e)
 		{
-			ItemDisplayFrame.Navigate(InstanceViewModel.FolderSettings.GetLayoutType(e.ItemPath), new NavigationArguments()
-			{
-				NavPathParam = e.ItemPath,
-				AssociatedTabInstance = this
-			},
-			new SuppressNavigationTransitionInfo());
+			NavigateFrameOrInPlace(
+				InstanceViewModel.FolderSettings.GetLayoutType(e.ItemPath),
+				new NavigationArguments()
+				{
+					NavPathParam = e.ItemPath,
+					AssociatedTabInstance = this
+				});
 		}
 
 		protected override void OnNavigationParamsChanged()
@@ -157,6 +217,9 @@ namespace Files.App.Views.Shells
 
 		private async void ItemDisplayFrame_Navigated(object sender, NavigationEventArgs e)
 		{
+			_currentNavArgs = e.Parameter as NavigationArguments;
+			_hasInPlaceNavSinceFrameNav = false;
+
 			ContentPage = await GetContentOrNullAsync();
 
 			ToolbarViewModel.UpdateAdditionalActions();
@@ -207,7 +270,30 @@ namespace Files.App.Views.Shells
 			if (!ItemDisplayFrame.CanGoBack)
 				return;
 
+			var previousEntry = ItemDisplayFrame.BackStack[^1];
+			if (ItemDisplayFrame.Content is BaseLayoutPage currentPage &&
+				IsInPlaceLayoutType(currentPage.GetType()) &&
+				previousEntry.SourcePageType == currentPage.GetType() &&
+				previousEntry.Parameter is NavigationArguments prevArgs &&
+				!prevArgs.IsSearchResultPage &&
+				!(_currentNavArgs?.IsSearchResultPage ?? false) &&
+				_currentNavArgs is not null)
+			{
+				HandleBackForwardRequest(previousEntry);
+				ItemDisplayFrame.BackStack.RemoveAt(ItemDisplayFrame.BackStack.Count - 1);
+				ItemDisplayFrame.ForwardStack.Add(new PageStackEntry(currentPage.GetType(), _currentNavArgs, new SuppressNavigationTransitionInfo()));
+				ExecuteInPlaceNavigation(currentPage, prevArgs);
+				return;
+			}
+
+			var curNavArgs = _currentNavArgs;
+			var curPageType = ItemDisplayFrame.CurrentSourcePageType;
+			var needsForwardFix = _hasInPlaceNavSinceFrameNav && curNavArgs is not null && curPageType is not null;
+
 			base.Back_Click();
+
+			if (needsForwardFix && ItemDisplayFrame.ForwardStack.Count > 0)
+				ItemDisplayFrame.ForwardStack[^1] = new PageStackEntry(curPageType!, curNavArgs, new SuppressNavigationTransitionInfo());
 		}
 
 		public override void Forward_Click()
@@ -216,7 +302,30 @@ namespace Files.App.Views.Shells
 			if (!ItemDisplayFrame.CanGoForward)
 				return;
 
+			var forwardEntry = ItemDisplayFrame.ForwardStack[^1];
+			if (ItemDisplayFrame.Content is BaseLayoutPage currentPage &&
+				IsInPlaceLayoutType(currentPage.GetType()) &&
+				forwardEntry.SourcePageType == currentPage.GetType() &&
+				forwardEntry.Parameter is NavigationArguments nextArgs &&
+				!nextArgs.IsSearchResultPage &&
+				!(_currentNavArgs?.IsSearchResultPage ?? false) &&
+				_currentNavArgs is not null)
+			{
+				HandleBackForwardRequest(forwardEntry);
+				ItemDisplayFrame.ForwardStack.RemoveAt(ItemDisplayFrame.ForwardStack.Count - 1);
+				ItemDisplayFrame.BackStack.Add(new PageStackEntry(currentPage.GetType(), _currentNavArgs, new SuppressNavigationTransitionInfo()));
+				ExecuteInPlaceNavigation(currentPage, nextArgs);
+				return;
+			}
+
+			var curNavArgs = _currentNavArgs;
+			var curPageType = ItemDisplayFrame.CurrentSourcePageType;
+			var needsBackFix = _hasInPlaceNavSinceFrameNav && curNavArgs is not null && curPageType is not null;
+
 			base.Forward_Click();
+
+			if (needsBackFix && ItemDisplayFrame.BackStack.Count > 0)
+				ItemDisplayFrame.BackStack[^1] = new PageStackEntry(curPageType!, curNavArgs, new SuppressNavigationTransitionInfo());
 		}
 
 		public override void Up_Click()
@@ -231,14 +340,7 @@ namespace Files.App.Views.Shells
 			bool isPathRooted = string.Equals(ShellViewModel.WorkingDirectory, PathNormalization.GetPathRoot(ShellViewModel.WorkingDirectory), StringComparison.OrdinalIgnoreCase);
 			if (isPathRooted)
 			{
-				ItemDisplayFrame.Navigate(
-					typeof(HomePage),
-					new NavigationArguments()
-					{
-						NavPathParam = "Home",
-						AssociatedTabInstance = this
-					},
-					new SuppressNavigationTransitionInfo());
+				NavigateHome();
 			}
 			else
 			{
@@ -253,14 +355,13 @@ namespace Files.App.Views.Shells
 					parentDirectoryOfPath += '\\';
 
 				SelectSidebarItemFromPath();
-				ItemDisplayFrame.Navigate(
+				NavigateFrameOrInPlace(
 					InstanceViewModel.FolderSettings.GetLayoutType(parentDirectoryOfPath),
 					new NavigationArguments()
 					{
 						NavPathParam = parentDirectoryOfPath,
 						AssociatedTabInstance = this
-					},
-					new SuppressNavigationTransitionInfo());
+					});
 			}
 		}
 
@@ -280,39 +381,36 @@ namespace Files.App.Views.Shells
 
 		public override void NavigateHome()
 		{
-			ItemDisplayFrame.Navigate(
+			NavigateFrameOrInPlace(
 				typeof(HomePage),
 				new NavigationArguments()
 				{
 					NavPathParam = "Home",
 					AssociatedTabInstance = this
-				},
-				new SuppressNavigationTransitionInfo());
+				});
 		}
 
 		public override void NavigateToReleaseNotes()
 		{
-			ItemDisplayFrame.Navigate(
+			NavigateFrameOrInPlace(
 				typeof(ReleaseNotesPage),
 				new NavigationArguments()
 				{
 					NavPathParam = "ReleaseNotes",
 					AssociatedTabInstance = this
-				},
-				new SuppressNavigationTransitionInfo());
+				});
 		}
 
 		public override void NavigateToSettings(string? selectItem = null)
 		{
-			ItemDisplayFrame.Navigate(
+			NavigateFrameOrInPlace(
 				typeof(SettingsPage),
 				new NavigationArguments()
 				{
 					NavPathParam = "Settings",
 					SelectItems = !string.IsNullOrWhiteSpace(selectItem) ? new[] { selectItem } : null,
 					AssociatedTabInstance = this
-				},
-				new SuppressNavigationTransitionInfo());
+				});
 		}
 
 		public override void NavigateToPath(string? navigationPath, Type? sourcePageType, NavigationArguments? navArgs = null)
@@ -325,10 +423,7 @@ namespace Files.App.Views.Shells
 
 			if (navArgs is not null && navArgs.AssociatedTabInstance is not null)
 			{
-				ItemDisplayFrame.Navigate(
-					sourcePageType,
-					navArgs,
-					new SuppressNavigationTransitionInfo());
+				NavigateFrameOrInPlace(sourcePageType, navArgs);
 			}
 			else
 			{
@@ -350,14 +445,13 @@ namespace Files.App.Views.Shells
 				if (string.IsNullOrEmpty(navigationPath))
 					return;
 
-				ItemDisplayFrame.Navigate(
+				NavigateFrameOrInPlace(
 					sourcePageType,
 					new NavigationArguments()
 					{
 						NavPathParam = navigationPath,
 						AssociatedTabInstance = this
-					},
-					new SuppressNavigationTransitionInfo());
+					});
 			}
 
 			ToolbarViewModel.PathControlDisplayText = shellViewModel.WorkingDirectory;

@@ -295,7 +295,7 @@ namespace Files.App.Views.Layouts
 			});
 		}
 
-		protected override void OnNavigatingFrom(NavigatingCancelEventArgs e)
+		protected override void SaveCurrentScrollPosition()
 		{
 			FileList.LayoutUpdated -= OnScrollRestoreLayoutUpdated;
 			_scrollRestoreVersion++;
@@ -308,6 +308,11 @@ namespace Files.App.Views.Layouts
 				if (shellPage.ShellViewModel?.WorkingDirectory is { } currentDir)
 					shellPage.SaveScrollPosition(currentDir, scroller.VerticalOffset);
 			}
+		}
+
+		protected override void OnNavigatingFrom(NavigatingCancelEventArgs e)
+		{
+			SaveCurrentScrollPosition();
 
 			base.OnNavigatingFrom(e);
 

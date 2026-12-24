@@ -956,7 +956,7 @@ namespace Files.App.Views.Shells
 			return contentDialog;
 		}
 
-		private void HandleBackForwardRequest(PageStackEntry pageContent)
+		protected void HandleBackForwardRequest(PageStackEntry pageContent)
 		{
 			var incomingPageNavPath = pageContent.Parameter as NavigationArguments;
 			if (incomingPageNavPath is not null)

@@ -323,7 +323,7 @@ namespace Files.App.Views.Layouts
 			SetItemContainerStyle();
 		}
 
-		protected override void OnNavigatingFrom(NavigatingCancelEventArgs e)
+		protected override void SaveCurrentScrollPosition()
 		{
 			FileList.LayoutUpdated -= OnScrollRestoreLayoutUpdated;
 			_scrollRestoreVersion++;
@@ -337,6 +337,20 @@ namespace Files.App.Views.Layouts
 				if (shellPage.ShellViewModel?.WorkingDirectory is { } currentDir)
 					shellPage.SaveScrollPosition(currentDir, scroller.VerticalOffset);
 			}
+		}
+
+		protected override void OnNavigatedInPlace(NavigationArguments args)
+		{
+			args.FocusOnNavigation = true;
+			if (ParentShellPageInstance?.ShellViewModel is { } shellViewModel)
+			{
+				shellViewModel.EnabledGitProperties = GetEnabledGitProperties(ColumnsViewModel);
+			}
+		}
+
+		protected override void OnNavigatingFrom(NavigatingCancelEventArgs e)
+		{
+			SaveCurrentScrollPosition();
 
 			base.OnNavigatingFrom(e);
 			var folderSettings = FolderSettings
@@ -1127,6 +1141,8 @@ namespace Files.App.Views.Layouts
 			return columnIdFromName == columnId;
 		}
 
+		private bool _zoomViewChangeHooked;
+
 		private void FileList_Loaded(object sender, RoutedEventArgs e)
 		{
 			ContentScroller = FileList.FindDescendant<ScrollViewer>(x => x.Name == "ScrollViewer");
@@ -1138,17 +1154,21 @@ namespace Files.App.Views.Layouts
 				itemsPanel.BringIntoViewRequested += ItemsPanel_BringIntoViewRequested;
 			}
 
-			RootGridZoom.ViewChangeStarted += (_, args) =>
+			if (!_zoomViewChangeHooked)
 			{
-				if (args.IsSourceZoomedInView || ContentScroller is not { } scroller)
-					return;
-				void OnZoomScrolled(object? s, ScrollViewerViewChangedEventArgs ve)
+				_zoomViewChangeHooked = true;
+				RootGridZoom.ViewChangeStarted += (_, args) =>
 				{
-					scroller.ViewChanged -= OnZoomScrolled; 
-					scroller.ChangeView(0, Math.Max(0, scroller.VerticalOffset - OffsetCorrection), null, true);
-				}
-				scroller.ViewChanged += OnZoomScrolled;
-			};
+					if (args.IsSourceZoomedInView || ContentScroller is not { } scroller)
+						return;
+					void OnZoomScrolled(object? s, ScrollViewerViewChangedEventArgs ve)
+					{
+						scroller.ViewChanged -= OnZoomScrolled;
+						scroller.ChangeView(0, Math.Max(0, scroller.VerticalOffset - OffsetCorrection), null, true);
+					}
+					scroller.ViewChanged += OnZoomScrolled;
+				};
+			}
 		}
 
 		// Keeps a row that is brought into view from ending up under the sticky header

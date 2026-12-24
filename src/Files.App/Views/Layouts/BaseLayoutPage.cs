@@ -507,6 +507,80 @@ namespace Files.App.Views.Layouts
 
 		public virtual bool TryRestoreScrollPosition(double verticalOffset) => false;
 
+		protected virtual void SaveCurrentScrollPosition() { }
+
+		protected virtual void OnNavigatedInPlace(NavigationArguments args) { }
+
+		/// <summary>
+		/// Switches folders in-place on the already-mounted layout page without tearing down or
+		/// re-attaching the WinUI visual tree via Frame.Navigate.
+		/// </summary>
+		public async void NavigateInPlace(NavigationArguments args)
+		{
+			if (args.AssociatedTabInstance is not { } parentShellPage ||
+				parentShellPage.ShellViewModel is not { } shellViewModel)
+			{
+				return;
+			}
+
+			var swNav = Stopwatch.StartNew();
+
+			// Save current directory scroll offset before leaving
+			SaveCurrentScrollPosition();
+
+			navigationArguments = args;
+			ParentShellPageInstance = parentShellPage;
+			var folderSettings = parentShellPage.InstanceViewModel.FolderSettings;
+
+			shellViewModel.CancelLoad(clearFiles: false);
+			shellViewModel.EnabledGitProperties = GitProperties.None;
+			IsItemSelected = false;
+
+			shellViewModel.EmptyTextType = EmptyTextType.None;
+			parentShellPage.ToolbarViewModel.CanRefresh = true;
+			parentShellPage.InstanceViewModel.IsPageTypeSearchResults = false;
+
+			var navigationPath = args.NavPathParam;
+			var previousDir = shellViewModel.WorkingDirectory;
+			await shellViewModel.SetWorkingDirectoryAsync(navigationPath);
+
+			if (isDisposed || navigationArguments != args)
+				return;
+
+			var workingDir = shellViewModel.WorkingDirectory ?? string.Empty;
+			var pathRoot = GetPathRoot(workingDir);
+
+			var isRecycleBin = workingDir.StartsWith(Constants.UserEnvironmentPaths.RecycleBinPath, StringComparison.Ordinal);
+			parentShellPage.InstanceViewModel.IsPageTypeRecycleBin = isRecycleBin;
+			parentShellPage.ToolbarViewModel.CanNavigateToParent = !(string.IsNullOrEmpty(pathRoot) || isRecycleBin);
+			parentShellPage.InstanceViewModel.IsPageTypeMtpDevice = workingDir.StartsWith("\\\\?\\", StringComparison.Ordinal);
+			parentShellPage.InstanceViewModel.IsPageTypeFtp = FtpHelpers.IsFtpPath(workingDir);
+			parentShellPage.InstanceViewModel.IsPageTypeZipFolder = ZipStorageFolder.IsZipPath(workingDir);
+			parentShellPage.InstanceViewModel.IsPageTypeLibrary = LibraryManager.IsLibraryPath(workingDir);
+			parentShellPage.InstanceViewModel.IsPageTypeReleaseNotes = false;
+			parentShellPage.InstanceViewModel.IsPageTypeSettings = false;
+			parentShellPage.ToolbarViewModel.PathControlDisplayText = navigationPath;
+
+			if (folderSettings.DirectorySortOption == SortOption.Path)
+				folderSettings.DirectorySortOption = SortOption.Name;
+
+			if (folderSettings.DirectoryGroupOption == GroupOption.FolderPath &&
+				!parentShellPage.InstanceViewModel.IsPageTypeLibrary)
+				folderSettings.DirectoryGroupOption = GroupOption.None;
+
+			OnNavigatedInPlace(args);
+
+			isTabListEmpty = false;
+			shellViewModel.RefreshItems(previousDir, SetSelectedItemsOnNavigation);
+
+			parentShellPage.InstanceViewModel.IsPageTypeNotHome = true;
+			shellViewModel.UpdateGroupOptions();
+			UpdateCollectionViewSource();
+			folderSettings.IsLayoutModeChanging = false;
+
+			ShellViewModel.LogPerf($"[NavInPlace] setup={swNav.ElapsedMilliseconds}ms | path={navigationPath}");
+		}
+
 		protected void NotifyPropertyChanged([CallerMemberName] string propertyName = "")
 		{
 			PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
