@@ -217,7 +217,19 @@ namespace Files.App.Views.Layouts
 				var focusedElement = (FrameworkElement)FocusManager.GetFocusedElement(MainWindow.Instance.Content.XamlRoot);
 				var isFileListFocused = DependencyObjectHelpers.FindParent<ListViewBase>(focusedElement) == ItemsControl;
 				if (!isFileListFocused)
-					ListViewBase.Focus(FocusState.Programmatic);
+				{
+					// If an item is already selected and realized (e.g. returning to parent folder),
+					// focus that container directly so ListView doesn't jump focus and scroll back to item 0.
+					if (ListViewBase.SelectedItems.Count > 0 &&
+						ListViewBase.ContainerFromItem(ListViewBase.SelectedItems[^1]) is SelectorItem selectedContainer)
+					{
+						selectedContainer.Focus(FocusState.Programmatic);
+					}
+					else
+					{
+						ListViewBase.Focus(FocusState.Programmatic);
+					}
+				}
 			}
 			catch
 			{

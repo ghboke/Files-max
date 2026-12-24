@@ -266,28 +266,27 @@ namespace Files.App.Views.Layouts
 					return false;
 			}
 
-			ListedItem? anchorItem = null;
-			if (!string.IsNullOrEmpty(anchorItemPath) && ParentShellPageInstance?.ShellViewModel is { } svm)
-				anchorItem = svm.FilesAndFolders.FirstOrDefault(x => string.Equals(x.ItemPath, anchorItemPath, StringComparison.OrdinalIgnoreCase));
+			var version = ++_scrollRestoreVersion;
+			scroller.BringIntoViewOnFocusChange = false;
+			var targetOffset = Math.Clamp(fallbackOffset, 0, Math.Max(0, scroller.ScrollableHeight));
+			scroller.ChangeView(null, targetOffset, null, true);
 
-			if (anchorItem is not null)
+			DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
 			{
-				FileList.ScrollIntoView(anchorItem, ScrollIntoViewAlignment.Leading);
-				FileList.UpdateLayout();
+				if (_scrollRestoreVersion != version || ContentScroller is not { } s)
+					return;
 
-				if (FileList.ContainerFromItem(anchorItem) is FrameworkElement container)
+				var clamped = Math.Clamp(fallbackOffset, 0, Math.Max(0, s.ScrollableHeight));
+				if (Math.Abs(s.VerticalOffset - clamped) > 1.0)
+					s.ChangeView(null, clamped, null, true);
+
+				DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
 				{
-					var currentY = container.TransformToVisual(scroller).TransformPoint(default).Y;
-					var delta = currentY - anchorViewportY;
-					var targetOffset = Math.Clamp(scroller.VerticalOffset + delta, 0, scroller.ScrollableHeight);
-					scroller.ChangeView(null, targetOffset, null, true);
-					return true;
-				}
-			}
+					if (_scrollRestoreVersion == version && ContentScroller is { } s2)
+						s2.BringIntoViewOnFocusChange = true;
+				});
+			});
 
-			FileList.UpdateLayout();
-			var clamped = Math.Clamp(fallbackOffset, 0, scroller.ScrollableHeight);
-			scroller.ChangeView(null, clamped, null, true);
 			return true;
 		}
 

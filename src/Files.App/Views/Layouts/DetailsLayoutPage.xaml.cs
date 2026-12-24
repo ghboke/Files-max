@@ -197,48 +197,40 @@ namespace Files.App.Views.Layouts
 					return false;
 			}
 
-			ListedItem? anchorItem = null;
-			if (!string.IsNullOrEmpty(anchorItemPath) && ParentShellPageInstance?.ShellViewModel is { } svm)
-				anchorItem = svm.FilesAndFolders.FirstOrDefault(x => string.Equals(x.ItemPath, anchorItemPath, StringComparison.OrdinalIgnoreCase));
-
 			var version = ++_scrollRestoreVersion;
 			_isRestoringScroll = true;
+			scroller.BringIntoViewOnFocusChange = false;
 
-			if (anchorItem is not null)
-			{
-				FileList.ScrollIntoView(anchorItem, ScrollIntoViewAlignment.Leading);
-				FileList.UpdateLayout();
+			var targetOffset = Math.Clamp(fallbackOffset, 0, Math.Max(0, scroller.ScrollableHeight));
+			var accepted = scroller.ChangeView(null, targetOffset, null, true);
+			ShellViewModel.LogPerf($"[ScrollRestore-1] target={fallbackOffset:F1} clamped={targetOffset:F1} scrollable={scroller.ScrollableHeight:F1} accepted={accepted} actual={scroller.VerticalOffset:F1}");
 
-				if (FileList.ContainerFromItem(anchorItem) is FrameworkElement container)
-				{
-					var currentY = container.TransformToVisual(scroller).TransformPoint(default).Y;
-					var delta = currentY - anchorViewportY;
-					var targetOffset = Math.Clamp(scroller.VerticalOffset + delta, 0, scroller.ScrollableHeight);
-					scroller.ChangeView(null, targetOffset, null, true);
-					ShellViewModel.LogPerf($"[ScrollRestore-Once] anchor={anchorItem.ItemNameRaw} savedY={anchorViewportY:F1} curY={currentY:F1} targetOffset={targetOffset:F1}");
-				}
-				else
-				{
-					var clamped = Math.Clamp(fallbackOffset, 0, scroller.ScrollableHeight);
-					scroller.ChangeView(null, clamped, null, true);
-				}
-			}
-			else
-			{
-				FileList.UpdateLayout();
-				var clamped = Math.Clamp(fallbackOffset, 0, scroller.ScrollableHeight);
-				scroller.ChangeView(null, clamped, null, true);
-			}
-
-			// Keep BringIntoView suppression active until post-load FocusActivePane finishes, then release without re-scrolling
+			// After WinUI processes CollectionChanged.Reset layout and FocusActivePane, ensure offset stuck
 			DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
 			{
-				if (_scrollRestoreVersion == version)
+				if (_scrollRestoreVersion != version || ContentScroller is not { } s)
+					return;
+
+				var clamped = Math.Clamp(fallbackOffset, 0, Math.Max(0, s.ScrollableHeight));
+				if (Math.Abs(s.VerticalOffset - clamped) > 1.0)
 				{
-					_isRestoringScroll = false;
-					if (ContentScroller is { } s)
-						ShellViewModel.LogPerf($"[ScrollRestore-Settled] finalOffset={s.VerticalOffset:F1}");
+					var ok2 = s.ChangeView(null, clamped, null, true);
+					ShellViewModel.LogPerf($"[ScrollRestore-2] target={fallbackOffset:F1} clamped={clamped:F1} scrollable={s.ScrollableHeight:F1} accepted={ok2} prev={s.VerticalOffset:F1}");
 				}
+
+				// Re-enable BringIntoViewOnFocusChange on the following tick after ChangeView settles
+				DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+				{
+					if (_scrollRestoreVersion == version)
+					{
+						_isRestoringScroll = false;
+						if (ContentScroller is { } s2)
+						{
+							s2.BringIntoViewOnFocusChange = true;
+							ShellViewModel.LogPerf($"[ScrollRestore-Final] finalOffset={s2.VerticalOffset:F1} scrollable={s2.ScrollableHeight:F1}");
+						}
+					}
+				});
 			});
 
 			return true;
@@ -337,24 +329,11 @@ namespace Files.App.Views.Layouts
 			_isRestoringScroll = false;
 
 			if (ParentShellPageInstance is BaseShellPage shellPage &&
-				(ContentScroller ?? FileList.FindDescendant<ScrollViewer>(x => x.Name == "ScrollViewer")) is { } scroller &&
-				shellPage.ShellViewModel?.WorkingDirectory is { } currentDir)
+				(ContentScroller ?? FileList.FindDescendant<ScrollViewer>(x => x.Name == "ScrollViewer")) is { } scroller)
 			{
-				string? anchorPath = null;
-				double anchorViewportY = 0;
-
-				// Prefer the selected/clicked item as visual anchor; fall back to the first visible item in the viewport
-				var candidate = SelectedItems?.LastOrDefault();
-				if (candidate is null && FileList.ItemsPanelRoot is ItemsStackPanel panel && panel.FirstVisibleIndex >= 0 && panel.FirstVisibleIndex < FileList.Items.Count)
-					candidate = FileList.Items[panel.FirstVisibleIndex] as ListedItem;
-
-				if (candidate is not null && FileList.ContainerFromItem(candidate) is FrameworkElement container)
-				{
-					anchorPath = candidate.ItemPath;
-					anchorViewportY = container.TransformToVisual(scroller).TransformPoint(default).Y;
-				}
-
-				shellPage.SaveScrollPosition(currentDir, anchorPath, anchorViewportY, scroller.VerticalOffset);
+				scroller.BringIntoViewOnFocusChange = true;
+				if (shellPage.ShellViewModel?.WorkingDirectory is { } currentDir)
+					shellPage.SaveScrollPosition(currentDir, null, 0, scroller.VerticalOffset);
 			}
 
 			base.OnNavigatingFrom(e);
