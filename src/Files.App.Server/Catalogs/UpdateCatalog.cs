@@ -73,6 +73,9 @@ internal static class UpdateCatalog
 
 	private static async Task<IReadOnlyList<StorePackageUpdate>> CheckStoreAsync()
 	{
+		if (!AppRuntimeCompat.IsPackaged)
+			return Array.Empty<StorePackageUpdate>();
+
 		IAsyncOperation<IReadOnlyList<StorePackageUpdate>>? operation = null;
 		await ServerHost.InvokeAsync(() =>
 		{
@@ -85,14 +88,17 @@ internal static class UpdateCatalog
 
 	private static async Task<bool> CheckReleaseNotesAsync()
 	{
-		var version = Package.Current.Id.Version;
+		var version = AppRuntimeCompat.AppPackageVersion;
 		using var response = await client.GetAsync($"https://files.community/blog/posts/v{version.Major}-{version.Minor}-{version.Build}?minimal", HttpCompletionOption.ResponseHeadersRead);
 		return response.IsSuccessStatusCode;
 	}
 
 	private static async Task<bool> CheckSideloadAsync()
 	{
-		var name = Package.Current.Id.Name;
+		if (!AppRuntimeCompat.IsPackaged)
+			return false;
+
+		var name = AppRuntimeCompat.PackageName;
 		var url = name switch
 		{
 			"Files" => "https://cdn.files.community/files/stable/Files.Package.appinstaller",
@@ -105,7 +111,7 @@ internal static class UpdateCatalog
 		var document = await XDocument.LoadAsync(stream, LoadOptions.None, stopping.Token);
 		var root = document.Root;
 		var bundle = root?.Element(root.Name.Namespace + "MainBundle");
-		var installed = Package.Current.Id.Version;
+		var installed = AppRuntimeCompat.AppPackageVersion;
 		return bundle?.Attribute("Name")?.Value == name &&
 			Version.TryParse(root?.Attribute("Version")?.Value, out var available) &&
 			available > new Version(installed.Major, installed.Minor, installed.Build, installed.Revision);
@@ -148,7 +154,7 @@ internal static class UpdateCatalog
 				}
 			}
 
-			var srcExeFile = await StorageFile.GetFileFromApplicationUriAsync(new Uri("ms-appx:///Assets/FilesOpenDialog/Files.App.Launcher.exe"));
+			var srcExeFile = await AppRuntimeCompat.GetFileFromAppUriAsync(new Uri("ms-appx:///Assets/FilesOpenDialog/Files.App.Launcher.exe"));
 			var destFolder = await StorageFolder.GetFolderFromPathAsync(destFolderPath);
 
 			await srcExeFile.CopyAsync(destFolder, "Files.App.Launcher.exe", NameCollisionOption.ReplaceExisting);

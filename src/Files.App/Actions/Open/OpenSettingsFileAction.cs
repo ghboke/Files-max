@@ -29,7 +29,7 @@ namespace Files.App.Actions
 
 		public static async Task OpenAsync(string fileName)
 		{
-			var settingsJsonFile = await StorageFile.GetFileFromApplicationUriAsync(new Uri($"ms-appdata:///local/{Constants.LocalSettings.SettingsFolderName}/{fileName}"));
+			var settingsJsonFile = await AppRuntimeCompat.GetFileFromAppUriAsync(new Uri($"ms-appdata:///local/{Constants.LocalSettings.SettingsFolderName}/{fileName}"));
 			if (!await Launcher.LaunchFileAsync(settingsJsonFile))
 				await ContextMenu.InvokeVerb("open", settingsJsonFile.Path);
 		}

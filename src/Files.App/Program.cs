@@ -32,10 +32,9 @@ namespace Files.App
 		/// </summary>
 		public static string ConsumeLaunchCwd()
 		{
-			var values = ApplicationData.Current.LocalSettings.Values;
-			var cwd = values.TryGetValue(LaunchCwdKey, out var raw) ? raw as string : null;
+			var cwd = AppRuntimeCompat.TryGetLocalSetting(LaunchCwdKey, out var raw) ? raw as string : null;
 			if (cwd is not null)
-				values.Remove(LaunchCwdKey);
+				AppRuntimeCompat.RemoveLocalSetting(LaunchCwdKey);
 			return string.IsNullOrEmpty(cwd) ? Environment.CurrentDirectory : cwd;
 		}
 
@@ -51,9 +50,13 @@ namespace Files.App
 			Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
 			WinRT.ComWrappersSupport.InitializeComWrappers();
 
-			ApplicationData.Current.LocalSettings.Values[LaunchCwdKey] = Environment.CurrentDirectory;
+#if UNPACKAGED_BUILD
+			Files.App.Server.ServerHost.InitializeInProcess();
+#endif
 
-			var OpenTabInExistingInstance = ApplicationData.Current.LocalSettings.Values.Get("OpenTabInExistingInstance", true);
+			AppRuntimeCompat.SetLocalSetting(LaunchCwdKey, Environment.CurrentDirectory);
+
+			var OpenTabInExistingInstance = AppRuntimeCompat.GetLocalSetting("OpenTabInExistingInstance", true);
 
 			AppActivationArguments activatedArgs;
 			try
@@ -150,13 +153,22 @@ namespace Files.App
 			XamlOptionalChanges.EnableChange(XamlChangeId.IconNoGridOptimization);
 			XamlOptionalChanges.EnableChange(XamlChangeId.DeferContextFlyoutInit);
 
-			Application.Start((p) =>
+			try
 			{
-				var context = new DispatcherQueueSynchronizationContext(DispatcherQueue.GetForCurrentThread());
-				SynchronizationContext.SetSynchronizationContext(context);
+				Application.Start((p) =>
+				{
+					var context = new DispatcherQueueSynchronizationContext(DispatcherQueue.GetForCurrentThread());
+					SynchronizationContext.SetSynchronizationContext(context);
 
-				_ = new App();
-			});
+					_ = new App();
+				});
+			}
+			finally
+			{
+#if UNPACKAGED_BUILD
+				Files.App.Server.ServerHost.ShutdownInProcess();
+#endif
+			}
 		}
 
 		internal static void RegisterCurrentInstance()
@@ -177,7 +189,9 @@ namespace Files.App
 				launchArgs.Arguments is not null &&
 				CommandLineParser.SplitArguments(launchArgs.Arguments, true).FirstOrDefault() is string arg0 &&
 				(arg0.EndsWith($"files-max.exe", StringComparison.OrdinalIgnoreCase) ||
-				arg0.EndsWith($"files-max", StringComparison.OrdinalIgnoreCase)) ? launchArgs.Arguments : null;
+				arg0.EndsWith($"files-max", StringComparison.OrdinalIgnoreCase) ||
+				arg0.EndsWith("Files.exe", StringComparison.OrdinalIgnoreCase) ||
+				arg0.EndsWith("Files", StringComparison.OrdinalIgnoreCase)) ? launchArgs.Arguments : null;
 			var cmdProtocolArgs = activatedArgs.Data is IProtocolActivatedEventArgs protocolArgs &&
 				protocolArgs.Uri.Query.TrimStart('?').Split('=') is string[] parsedArgs &&
 				parsedArgs.Length == 2 && parsedArgs[0] == "cmd" ? Uri.UnescapeDataString(parsedArgs[1]) : null;

@@ -4,7 +4,8 @@
     <Sdk Name="PublishWithSatoriGC" Version="10.0.15-satori.42242472690.2" />
 
     <PropertyGroup>
-        <OutputType>WinExe</OutputType>
+        <OutputType Condition="'$(UnpackagedBuild)' != 'true'">WinExe</OutputType>
+        <OutputType Condition="'$(UnpackagedBuild)' == 'true'">Library</OutputType>
         <DefaultLanguage>en-US</DefaultLanguage>
         <AppxBundleAutoResourcePackageQualifiers>Scale|DXFeatureLevel</AppxBundleAutoResourcePackageQualifiers>
         <AppxDefaultResourceQualifiers>Language=en-US;af;ar;be-BY;bg;ca;cs-CZ;da;de-DE;el;en-GB;es-ES;es-419;fa-IR;fi-FI;fil-PH;fr-FR;he-IL;hi-IN;hr-HR;hu-HU;hy-AM;id-ID;it-IT;ja-JP;ka;km-KH;ko-KR;lt-LT;lv-LV;ms-MY;nb-NO;nl-NL;pl-PL;pt-BR;pt-PT;ro-RO;ru-RU;sk-SK;sq-AL;sr-Cyrl;sv-SE;ta;th-TH;tr-TR;uk-UA;vi;zh-Hans;zh-Hant</AppxDefaultResourceQualifiers>
@@ -17,38 +18,43 @@
         <RuntimeIdentifiers>win-x86;win-x64;win-arm64</RuntimeIdentifiers>
         <RuntimeIdentifier>win-$(Platform)</RuntimeIdentifier>
         <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-        <CsWinRTComponent>true</CsWinRTComponent>
+        <CsWinRTComponent Condition="'$(UnpackagedBuild)' != 'true'">true</CsWinRTComponent>
+        <CsWinRTComponent Condition="'$(UnpackagedBuild)' == 'true'">false</CsWinRTComponent>
         <CsWinRTWindowsMetadata>$(TargetWindowsVersion)</CsWinRTWindowsMetadata>
-        <ApplicationManifest>app.manifest</ApplicationManifest>
+        <ApplicationManifest Condition="'$(UnpackagedBuild)' != 'true'">app.manifest</ApplicationManifest>
         <CsWinRTEnableLogging>true</CsWinRTEnableLogging>
         <IsAotCompatible>true</IsAotCompatible>
         <DisableRuntimeMarshalling>true</DisableRuntimeMarshalling>
-        <PublishAot>true</PublishAot>
-        <SelfContained>true</SelfContained>
+        <PublishAot Condition="'$(UnpackagedBuild)' != 'true'">true</PublishAot>
+        <PublishAot Condition="'$(UnpackagedBuild)' == 'true'">false</PublishAot>
+        <UseSatoriGC Condition="'$(UnpackagedBuild)' == 'true'">false</UseSatoriGC>
+        <SelfContained Condition="'$(UnpackagedBuild)' != 'true'">true</SelfContained>
+        <SelfContained Condition="'$(UnpackagedBuild)' == 'true'">false</SelfContained>
+        <DefineConstants Condition="'$(UnpackagedBuild)' == 'true'">$(DefineConstants);UNPACKAGED_BUILD</DefineConstants>
         <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
         <MSBuildWarningsNotAsErrors>$(MSBuildWarningsNotAsErrors);SATORI001;SATORI002</MSBuildWarningsNotAsErrors>
     </PropertyGroup>
 
     <ItemGroup>
-        <Manifest Include="app.manifest" />
-        <DirectPInvoke Include="ADVAPI32" />
-        <DirectPInvoke Include="CFGMGR32" />
-        <DirectPInvoke Include="USER32" />
-        <DirectPInvoke Include="GDI32" />
-        <DirectPInvoke Include="KERNEL32" />
-        <DirectPInvoke Include="OLE32" />
-        <DirectPInvoke Include="SHELL32" />
-        <NativeLibrary Include="shell32.lib" />
-        <NativeLibrary Include="cfgmgr32.lib" />
-        <NativeLibrary Include="gdi32.lib" />
-        <TrimmerRootAssembly Include="Files.App.Server" />
+        <Manifest Include="app.manifest" Condition="'$(UnpackagedBuild)' != 'true'" />
+        <DirectPInvoke Include="ADVAPI32" Condition="'$(UnpackagedBuild)' != 'true'" />
+        <DirectPInvoke Include="CFGMGR32" Condition="'$(UnpackagedBuild)' != 'true'" />
+        <DirectPInvoke Include="USER32" Condition="'$(UnpackagedBuild)' != 'true'" />
+        <DirectPInvoke Include="GDI32" Condition="'$(UnpackagedBuild)' != 'true'" />
+        <DirectPInvoke Include="KERNEL32" Condition="'$(UnpackagedBuild)' != 'true'" />
+        <DirectPInvoke Include="OLE32" Condition="'$(UnpackagedBuild)' != 'true'" />
+        <DirectPInvoke Include="SHELL32" Condition="'$(UnpackagedBuild)' != 'true'" />
+        <NativeLibrary Include="shell32.lib" Condition="'$(UnpackagedBuild)' != 'true'" />
+        <NativeLibrary Include="cfgmgr32.lib" Condition="'$(UnpackagedBuild)' != 'true'" />
+        <NativeLibrary Include="gdi32.lib" Condition="'$(UnpackagedBuild)' != 'true'" />
+        <TrimmerRootAssembly Include="Files.App.Server" Condition="'$(UnpackagedBuild)' != 'true'" />
         <PackageReference Include="Microsoft.Windows.CsWinRT" />
         <PackageReference Include="Microsoft.Data.Sqlite.Core" />
         <PackageReference Include="SQLitePCLRaw.provider.winsqlite3" />
         <PackageReference Include="System.Drawing.Common" />
     </ItemGroup>
 
-    <ItemGroup>
+    <ItemGroup Condition="'$(UnpackagedBuild)' != 'true'">
         <None Include="..\Files.App.Server\bin\$(Platform)\$(Configuration)\$(TargetFramework)\win-$(Platform)\Files.App.Server.winmd">
             <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
             <Link>Files.App.Server.winmd</Link>

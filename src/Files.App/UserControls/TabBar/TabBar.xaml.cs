@@ -287,7 +287,7 @@ namespace Files.App.UserControls.TabBar
 				return;
 			}
 
-			ApplicationData.Current.LocalSettings.Values[TabDropHandledIdentifier] = true;
+			AppRuntimeCompat.SetLocalSetting(TabDropHandledIdentifier, true);
 			await NavigationHelpers.AddNewTabByParamAsync(tabViewItemArgs.InitialPageType, tabViewItemArgs.NavigationParameter, index);
 
 			ClearTabHoverHighlight();
@@ -301,13 +301,12 @@ namespace Files.App.UserControls.TabBar
 
 			TabDragCompleted?.Invoke(this, args.Item as TabBarItem);
 
-			if (ApplicationData.Current.LocalSettings.Values.ContainsKey(TabDropHandledIdentifier) &&
-				(bool)ApplicationData.Current.LocalSettings.Values[TabDropHandledIdentifier])
+			if (AppRuntimeCompat.GetLocalSetting(TabDropHandledIdentifier, false))
 				CloseTab(args.Item as TabBarItem);
 			else
 				HorizontalTabView.SelectedItem = args.Tab;
 
-			ApplicationData.Current.LocalSettings.Values.Remove(TabDropHandledIdentifier);
+			AppRuntimeCompat.RemoveLocalSetting(TabDropHandledIdentifier);
 
 			ClearTabHoverHighlight();
 		}

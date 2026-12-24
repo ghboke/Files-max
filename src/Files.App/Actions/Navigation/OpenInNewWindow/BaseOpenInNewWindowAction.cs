@@ -54,9 +54,7 @@ namespace Files.App.Actions
 			{
 				var targetPath = (listedItem as IShortcutItem)?.TargetPath;
 				var selectedItemPath = !string.IsNullOrEmpty(targetPath) ? targetPath : listedItem.GetRequiredPath();
-				var folderUri = new Uri($"files-max:?folder={@selectedItemPath}");
-
-				await Launcher.LaunchUriAsync(folderUri);
+				await NavigationHelpers.OpenPathInNewWindowAsync(selectedItemPath);
 			}
 		}
 

@@ -303,7 +303,7 @@ namespace Files.App
 				SafetyExtensions.IgnoreExceptions(() =>
 				{
 					var dataPackage = Clipboard.GetContent();
-					if (dataPackage.Properties.PackageFamilyName == Package.Current.Id.FamilyName && dataPackage.Contains(StandardDataFormats.StorageItems))
+					if (dataPackage.Properties.PackageFamilyName == AppRuntimeCompat.PackageFamilyName && dataPackage.Contains(StandardDataFormats.StorageItems))
 						Clipboard.Flush();
 				}, Logger);
 

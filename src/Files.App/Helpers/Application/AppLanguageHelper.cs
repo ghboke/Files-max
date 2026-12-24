@@ -43,13 +43,80 @@ namespace Files.App.Helpers
 			}
 		}
 
+		private const string PrimaryLanguageOverrideKey = "PrimaryLanguageOverride";
+
+		private static readonly string[] FallbackLanguages =
+		[
+			"en-US", "af", "ar", "be-BY", "bg", "ca", "cs-CZ", "da", "de-DE", "el", "en-GB", "es-ES", "es-419",
+			"fa-IR", "fi-FI", "fil-PH", "fr-FR", "he-IL", "hi-IN", "hr-HR", "hu-HU", "hy-AM", "id-ID", "it-IT",
+			"ja-JP", "ka", "km-KH", "ko-KR", "lt-LT", "lv-LV", "ms-MY", "nb-NO", "nl-NL", "pl-PL", "pt-BR",
+			"pt-PT", "ro-RO", "ru-RU", "sk-SK", "sq-AL", "sr-Cyrl", "sv-SE", "ta", "th-TH", "tr-TR", "uk-UA",
+			"vi", "zh-Hans", "zh-Hant",
+		];
+
+		private static IReadOnlyList<string> GetManifestLanguages()
+		{
+			if (AppRuntimeCompat.IsPackaged)
+				return ApplicationLanguages.ManifestLanguages;
+
+			try
+			{
+				var langs = Microsoft.Windows.Globalization.ApplicationLanguages.ManifestLanguages;
+				if (langs is { Count: > 0 })
+					return langs;
+			}
+			catch
+			{
+			}
+
+			return FallbackLanguages;
+		}
+
+		private static string GetPrimaryLanguageOverride()
+		{
+			if (AppRuntimeCompat.IsPackaged)
+				return ApplicationLanguages.PrimaryLanguageOverride;
+
+			var saved = AppRuntimeCompat.GetLocalSetting(PrimaryLanguageOverrideKey, string.Empty);
+			if (!string.IsNullOrEmpty(saved))
+			{
+				try
+				{
+					Microsoft.Windows.Globalization.ApplicationLanguages.PrimaryLanguageOverride = saved;
+				}
+				catch
+				{
+				}
+			}
+
+			return saved;
+		}
+
+		private static void SetPrimaryLanguageOverride(string value)
+		{
+			if (AppRuntimeCompat.IsPackaged)
+			{
+				ApplicationLanguages.PrimaryLanguageOverride = value;
+				return;
+			}
+
+			AppRuntimeCompat.SetLocalSetting(PrimaryLanguageOverrideKey, value);
+			try
+			{
+				Microsoft.Windows.Globalization.ApplicationLanguages.PrimaryLanguageOverride = value;
+			}
+			catch
+			{
+			}
+		}
+
 		/// <summary>
 		/// Initializes the <see cref="AppLanguageHelper"/> class.
 		/// </summary>
 		static AppLanguageHelper()
 		{
 			// Populate the Languages collection with available languages
-			var appLanguages = ApplicationLanguages.ManifestLanguages
+			var appLanguages = GetManifestLanguages()
 			   .Append(string.Empty) // Add default language code
 			   .Select(language => new AppLanguageItem(language))
 			   .OrderBy(language => language.Code is not "") // Default language on top
@@ -57,7 +124,7 @@ namespace Files.App.Helpers
 			   .ToList();
 
 			// Get the current primary language override.
-			var current = new AppLanguageItem(ApplicationLanguages.PrimaryLanguageOverride);
+			var current = new AppLanguageItem(GetPrimaryLanguageOverride());
 
 			// Find the index of the saved language
 			var index = appLanguages.IndexOf(appLanguages.FirstOrDefault(dl => dl.Name == current.Name) ?? appLanguages.First());
@@ -87,7 +154,7 @@ namespace Files.App.Helpers
 			PreferredLanguage = SupportedLanguages[index];
 
 			// Update the primary language override
-			ApplicationLanguages.PrimaryLanguageOverride = index == 0 ? _defaultCode : PreferredLanguage.Code;
+			SetPrimaryLanguageOverride(index == 0 ? _defaultCode : PreferredLanguage.Code);
 			StringExtensions.ResetLocalizedResources();
 			return true;
 		}
@@ -118,7 +185,7 @@ namespace Files.App.Helpers
 			PreferredLanguage = SupportedLanguages[index];
 
 			// Update the primary language override
-			ApplicationLanguages.PrimaryLanguageOverride = index == 0 ? _defaultCode : PreferredLanguage.Code;
+			SetPrimaryLanguageOverride(index == 0 ? _defaultCode : PreferredLanguage.Code);
 			StringExtensions.ResetLocalizedResources();
 			return true;
 		}

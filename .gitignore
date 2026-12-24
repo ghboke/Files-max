@@ -410,6 +410,7 @@ FodyWeavers.xsd
 .idea/
 src/Files.App/Assets/FilesOpenDialog/Files.App.Launcher.exe.sha256
 
-# Files Max portable build outputs
+# Files Max build outputs
 Files-Portable-x64/
-Files-Max-Portable-x64/
+Files-Max-Portable-*/
+Files-Max-Standalone-*/

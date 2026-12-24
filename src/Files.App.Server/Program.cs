@@ -4,7 +4,6 @@
 using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
 using Microsoft.Extensions.Logging;
-using Windows.Storage;
 using Windows.Win32;
 using Windows.Win32.Foundation;
 using Windows.Win32.System.WinRT;
@@ -14,9 +13,13 @@ namespace Files.App.Server;
 class Program
 {
 	internal static readonly TaskCompletionSource<bool> ExitSignal = new(TaskCreationOptions.RunContinuationsAsynchronously);
-	private static readonly CancellationTokenSource cancellationTokenSource = new();
-	private static readonly FileLoggerProvider logProvider = new(Path.Combine(ApplicationData.Current.LocalFolder.Path, $"debug_server_{(Environment.IsPrivilegedProcess ? "privileged" : "unprivileged")}.log"));
+	private static readonly FileLoggerProvider logProvider = new(Path.Combine(AppRuntimeCompat.LocalFolderPath, $"debug_server_{(Environment.IsPrivilegedProcess ? "privileged" : "unprivileged")}.log"));
 	internal static readonly ILogger Logger = logProvider.CreateLogger(nameof(Program));
+
+	internal static void DisposeLogs() => logProvider.Dispose();
+
+#if !UNPACKAGED_BUILD
+	private static readonly CancellationTokenSource cancellationTokenSource = new();
 
 	static Type[] GetActivatableTypes() =>
 	[
@@ -114,4 +117,5 @@ class Program
 	{
 		Logger?.LogDebug(e.Exception, "Server exception");
 	}
+#endif
 }

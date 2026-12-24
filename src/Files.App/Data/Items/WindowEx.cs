@@ -34,7 +34,8 @@ namespace Files.App.Data.Items
 		private readonly nint _oldWndProc;
 		private readonly WNDPROC _newWndProc;
 
-		private readonly ApplicationDataContainer _applicationDataContainer = ApplicationData.Current.LocalSettings;
+		private const string UnpackagedPlacementKey = "Files.MainWindowPlacementData";
+		private readonly ApplicationDataContainer? _applicationDataContainer = AppRuntimeCompat.IsPackaged ? ApplicationData.Current.LocalSettings : null;
 
 		/// <summary>
 		/// Gets hWnd of this <see cref="Window"/>.
@@ -160,12 +161,19 @@ namespace Files.App.Data.Items
 			sw.Write(placementData);
 			sw.Flush();
 
+			var encoded = Convert.ToBase64String(data.ToArray());
+			if (_applicationDataContainer is null)
+			{
+				AppRuntimeCompat.SetLocalSetting(UnpackagedPlacementKey, encoded);
+				return;
+			}
+
 			var values = GetDataStore(out _, true);
 
 			if (_applicationDataContainer.Containers.ContainsKey("WinUIEx"))
 				_applicationDataContainer.DeleteContainer("WinUIEx");
 
-			values["MainWindowPlacementData"] = Convert.ToBase64String(data.ToArray());
+			values["MainWindowPlacementData"] = encoded;
 		}
 
 		private void RestoreWindowPlacementData()
@@ -173,13 +181,21 @@ namespace Files.App.Data.Items
 			if (!PersistPlacement)
 				return;
 
-			var values = GetDataStore(out var oldDataExists, false);
-
 			byte[]? data = null;
-			if (values.TryGetValue(oldDataExists ? "WindowPersistance_FilesMainWindow" : "MainWindowPlacementData", out object? value))
+			if (_applicationDataContainer is null)
 			{
-				if (value is string base64)
+				if (AppRuntimeCompat.TryGetLocalSetting(UnpackagedPlacementKey, out var raw) && raw is string base64)
 					data = Convert.FromBase64String(base64);
+			}
+			else
+			{
+				var values = GetDataStore(out var oldDataExists, false);
+
+				if (values.TryGetValue(oldDataExists ? "WindowPersistance_FilesMainWindow" : "MainWindowPlacementData", out object? value))
+				{
+					if (value is string base64)
+						data = Convert.FromBase64String(base64);
+				}
 			}
 
 			if (data is null)
@@ -236,7 +252,7 @@ namespace Files.App.Data.Items
 			IPropertySet values;
 			oldDataExists = false;
 
-			if (_applicationDataContainer.Containers.TryGetValue("Files", out var dataContainer))
+			if (_applicationDataContainer!.Containers.TryGetValue("Files", out var dataContainer))
 			{
 				values = dataContainer.Values;
 			}

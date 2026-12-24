@@ -457,3 +457,4 @@ StrRetToBuf
 CoInternetCreateSecurityManager
 SetThreadPriority
 GetCurrentThread
+GetCurrentPackageFullName

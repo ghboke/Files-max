@@ -174,6 +174,9 @@ namespace Files.App.Utils.Storage
 
 		private static bool TryUnlockFeature()
 		{
+			if (!AppRuntimeCompat.IsPackaged)
+				return false;
+
 			var packageId = Package.Current.Id;
 			var publisherId = packageId.FamilyName[(packageId.FamilyName.IndexOf('_') + 1)..];
 			var access = LimitedAccessFeatures.TryUnlockFeature(

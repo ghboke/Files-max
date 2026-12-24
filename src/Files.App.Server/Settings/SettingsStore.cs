@@ -2,7 +2,6 @@
 // Licensed under the MIT License.
 
 using Microsoft.Extensions.Logging;
-using Windows.Storage;
 
 namespace Files.App.Server;
 
@@ -33,7 +32,7 @@ internal sealed class SettingsStore
 	private SettingsStore(string fileName)
 	{
 		this.fileName = fileName;
-		var directory = Path.Combine(ApplicationData.Current.LocalFolder.Path, "settings");
+		var directory = Path.Combine(AppRuntimeCompat.LocalFolderPath, "settings");
 		Directory.CreateDirectory(directory);
 		path = Path.Combine(directory, fileName);
 		watcher = new FileSystemWatcher(directory, fileName)

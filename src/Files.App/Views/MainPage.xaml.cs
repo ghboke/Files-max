@@ -255,7 +255,7 @@ namespace Files.App.Views
 		private static Dictionary<string, long> GetInvalidSettingLines()
 		{
 			var lines = new Dictionary<string, long>();
-			var folder = Path.Combine(ApplicationData.Current.LocalFolder.Path, Constants.LocalSettings.SettingsFolderName);
+			var folder = Path.Combine(AppRuntimeCompat.LocalFolderPath, Constants.LocalSettings.SettingsFolderName);
 
 			foreach (var fileName in (string[])[Constants.LocalSettings.UserSettingsFileName, Constants.LocalSettings.FileTagSettingsFileName])
 			{

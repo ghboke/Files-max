@@ -1043,7 +1043,7 @@ namespace Files.App.Views
 			AddNewPane(draggedPath, arrangement);
 
 			if (!ReferenceEquals(_draggedTabItem?.TabItemContent, this))
-				ApplicationData.Current.LocalSettings.Values[BaseTabBar.TabDropHandledIdentifier] = true;
+				AppRuntimeCompat.SetLocalSetting(BaseTabBar.TabDropHandledIdentifier, true);
 		}
 
 		private void MainWindow_SizeChanged(object sender, WindowSizeChangedEventArgs e)

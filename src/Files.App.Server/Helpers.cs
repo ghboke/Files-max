@@ -1,6 +1,7 @@
 // Copyright (c) Files Community
 // Licensed under the MIT License.
 
+#if !UNPACKAGED_BUILD
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Windows.Win32.Foundation;
@@ -31,3 +32,4 @@ unsafe partial class Helpers
 		}
 	}
 }
+#endif

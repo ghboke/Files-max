@@ -5,7 +5,6 @@ using Files.Shared.Extensions;
 using Microsoft.Win32;
 using System.Runtime.CompilerServices;
 using System.Security;
-using Windows.ApplicationModel;
 using static Files.Storage.RegistryHelpers;
 using static Files.Storage.TaggedFileRegistry;
 
@@ -14,7 +13,7 @@ namespace Files.Storage
 	public sealed class FileTagRegistryStore
 	{
 		private static string? _FileTagsKey;
-		private string? FileTagsKey => _FileTagsKey ??= SafetyExtensions.IgnoreExceptions(() => @$"Software\Files Community\{Package.Current.Id.Name}\v1\FileTags");
+		private string? FileTagsKey => _FileTagsKey ??= SafetyExtensions.IgnoreExceptions(() => @$"Software\Files Community\{AppRuntimeCompat.PackageName}\v1\FileTags");
 
 		public bool IsAvailable => FileTagsKey is not null;
 

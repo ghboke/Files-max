@@ -1,6 +1,7 @@
 // Copyright (c) Files Community
 // Licensed under the MIT License.
 
+#if !UNPACKAGED_BUILD
 using Files.App.Server;
 using System.Collections.ObjectModel;
 using WinRT;
@@ -29,3 +30,4 @@ using WinRT;
 [assembly: GeneratedWinRTExposedExternalType(typeof(ServerAsyncOperation<IReadOnlyList<MenuEntryInfo>>))]
 [assembly: GeneratedWinRTExposedExternalType(typeof(ServerAsyncOperation<IReadOnlyList<Windows.Services.Store.StorePackageUpdate>>))]
 [assembly: GeneratedWinRTExposedExternalType(typeof(ServerAsyncOperation<IReadOnlyList<ShellLocationInfo>>))]
+#endif

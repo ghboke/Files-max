@@ -43,7 +43,7 @@ namespace Files.App.Helpers
 			var shownPropertyIds = new List<string>();
 			try
 			{
-				var path = SystemIO.Path.Combine(Package.Current.InstalledLocation.Path, "Assets", "Resources", "PropertiesInformation.json");
+				var path = SystemIO.Path.Combine(AppRuntimeCompat.InstalledPath, "Assets", "Resources", "PropertiesInformation.json");
 				using var document = JsonDocument.Parse(SystemIO.File.ReadAllText(path));
 				foreach (var property in document.RootElement.EnumerateArray())
 				{

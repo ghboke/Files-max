@@ -26,7 +26,7 @@ namespace Files.App.Helpers
 	/// </summary>
 	public static class AppLifecycleHelper
 	{
-		private readonly static string AppInformationKey = @$"Software\Files Community\{Package.Current.Id.Name}\v1\AppInformation";
+		private readonly static string AppInformationKey = @$"Software\Files Community\{AppRuntimeCompat.PackageName}\v1\AppInformation";
 
 		/// <summary>
 		/// Gets the value that indicates whether the app is updated.
@@ -79,8 +79,7 @@ namespace Files.App.Helpers
 		/// <summary>
 		/// Gets application package version.
 		/// </summary>
-		public static Version AppVersion { get; } =
-			new(Package.Current.Id.Version.Major, Package.Current.Id.Version.Minor, Package.Current.Id.Version.Build, Package.Current.Id.Version.Revision);
+		public static Version AppVersion { get; } = AppRuntimeCompat.AppVersion;
 
 		/// <summary>
 		/// Gets application icon path.
@@ -88,7 +87,7 @@ namespace Files.App.Helpers
 		public static string AppIconPath => _appIconPath.Value;
 
 		private static readonly Lazy<string> _appIconPath = new(() =>
-			SystemIO.Path.Combine(Package.Current.InstalledPath, AppEnvironment switch
+			SystemIO.Path.Combine(AppRuntimeCompat.InstalledPath, AppEnvironment switch
 			{
 				AppEnvironment.Dev => Constants.AssetPaths.DevLogo,
 				AppEnvironment.SideloadPreview or AppEnvironment.StorePreview => Constants.AssetPaths.PreviewLogo,
@@ -181,14 +180,14 @@ namespace Files.App.Helpers
 		public static void ConfigureSentry()
 		{
 			// Skip repackaged builds
-			if (Package.Current.Id.PublisherId is not ("1y0xx7n9077q4" or "et10x9a9vyk8t"))
+			if (AppRuntimeCompat.PublisherId is not ("1y0xx7n9077q4" or "et10x9a9vyk8t"))
 				return;
 
 			SentrySdk.Init(options =>
 			{
 				options.Dsn = Constants.AutomatedWorkflowInjectionKeys.SentrySecret;
 				options.AutoSessionTracking = true;
-				var packageVersion = Package.Current.Id.Version;
+				var packageVersion = AppRuntimeCompat.AppPackageVersion;
 				options.Release = $"{packageVersion.Major}.{packageVersion.Minor}.{packageVersion.Build}";
 				options.TracesSampleRate = 0.10;
 				// Active-session reports must not be sampled away or their sums undercount;
@@ -197,7 +196,7 @@ namespace Files.App.Helpers
 					context.TransactionContext.Operation == ActiveSessionTracker.TransactionOperation ? 1.0 : null;
 				options.ProfilesSampleRate = 0.05;
 				options.Environment = AppEnvironment == AppEnvironment.StorePreview || AppEnvironment == AppEnvironment.SideloadPreview ? "preview" : "production";
-				options.CacheDirectoryPath = ApplicationData.Current.LocalFolder.Path;
+				options.CacheDirectoryPath = AppRuntimeCompat.LocalFolderPath;
 
 				options.DisableWinUiUnhandledExceptionIntegration();
 
@@ -283,7 +282,7 @@ namespace Files.App.Helpers
 				{
 					try
 					{
-						File.Delete(Path.Combine(ApplicationData.Current.LocalFolder.Path, name));
+						File.Delete(Path.Combine(AppRuntimeCompat.LocalFolderPath, name));
 					}
 					catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
 					{
@@ -291,7 +290,7 @@ namespace Files.App.Helpers
 				}
 			}
 
-			var fileLoggerProvider = new FileLoggerProvider(Path.Combine(ApplicationData.Current.LocalFolder.Path, $"debug_{(Environment.IsPrivilegedProcess ? "privileged" : "unprivileged")}.log"));
+			var fileLoggerProvider = new FileLoggerProvider(Path.Combine(AppRuntimeCompat.LocalFolderPath, $"debug_{(Environment.IsPrivilegedProcess ? "privileged" : "unprivileged")}.log"));
 
 			services.AddSingleton(fileLoggerProvider);
 
@@ -594,7 +593,10 @@ namespace Files.App.Helpers
 						// Try to re-launch and start over
 						MainWindow.Instance.DispatcherQueue.EnqueueOrInvokeAsync(async () =>
 						{
-							await Launcher.LaunchUriAsync(new Uri("files-max:"));
+							if (AppRuntimeCompat.IsPackaged)
+								await Launcher.LaunchUriAsync(new Uri("files-max:"));
+							else if (!string.IsNullOrEmpty(Environment.ProcessPath))
+								Process.Start(new ProcessStartInfo(Environment.ProcessPath) { UseShellExecute = true });
 						})
 						.Wait(100);
 					}

@@ -7,6 +7,9 @@ namespace Files.App.Helpers.Application
 	{
 		public static void ShowUnhandledExceptionToast()
 		{
+			if (!AppRuntimeCompat.IsPackaged)
+				return;
+
 			var toastContent = new AppNotificationBuilder()
 					.AddText(Strings.ExceptionNotificationHeader.GetLocalizedResource())
 					.AddText(Strings.ExceptionNotificationBody.GetLocalizedResource())
@@ -19,6 +22,9 @@ namespace Files.App.Helpers.Application
 
 		public static void ShowBackgroundRunningToast()
 		{
+			if (!AppRuntimeCompat.IsPackaged)
+				return;
+
 			var toastContent = new AppNotificationBuilder()
 				.AddText(Strings.BackgroundRunningNotificationHeader.GetLocalizedResource())
 				.AddText(Strings.BackgroundRunningNotificationBody.GetLocalizedResource())
@@ -28,6 +34,9 @@ namespace Files.App.Helpers.Application
 
 		public static void ShowDriveEjectToast()
 		{
+			if (!AppRuntimeCompat.IsPackaged)
+				return;
+
 			var toastContent = new AppNotificationBuilder()
 				.AddText(Strings.EjectNotificationHeader.GetLocalizedResource())
 				.AddText(Strings.EjectNotificationBody.GetLocalizedResource())

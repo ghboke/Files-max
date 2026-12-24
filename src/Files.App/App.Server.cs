@@ -45,6 +45,7 @@ public partial class App
 			{
 				session = new Server.AppService(Environment.ProcessId);
 				var canRestore = session.CanRestorePreviousSession;
+#if !UNPACKAGED_BUILD
 				try
 				{
 					process = Process.GetProcessById(session.ProcessId);
@@ -55,12 +56,15 @@ public partial class App
 				}
 				process.Exited += ServerProcessExited;
 				process.EnableRaisingEvents = true;
+#endif
 				session.Changed += OnServerChanged;
 				lock (serverSessionGate)
 				{
 					serverSessionStopping.Token.ThrowIfCancellationRequested();
-					if (process.HasExited)
+#if !UNPACKAGED_BUILD
+					if (process!.HasExited)
 						throw new COMException("The server exited during registration.", unchecked((int)0x80010108));
+#endif
 					if (!receivedStartupSession)
 					{
 						CanRestorePreviousSession = canRestore;
@@ -77,7 +81,9 @@ public partial class App
 					SafetyExtensions.IgnoreExceptions(session.Dispose, Logger);
 				if (!IsServerDisconnected(ex) || Environment.TickCount64 >= deadline)
 					throw;
+#if !UNPACKAGED_BUILD
 				ServerFactoryCache.Clear();
+#endif
 				await Task.Delay(100, serverSessionStopping.Token).ConfigureAwait(false);
 			}
 		}
@@ -103,7 +109,9 @@ public partial class App
 				return;
 			serverProcess = null;
 			serverSession = null;
+#if !UNPACKAGED_BUILD
 			ServerFactoryCache.Clear();
+#endif
 		}
 		if (sender is Process exited)
 		{

@@ -11,7 +11,11 @@ using Windows.Win32.UI.WindowsAndMessaging;
 
 namespace Files.App.Server;
 
+#if UNPACKAGED_BUILD
+public static class ServerHost
+#else
 internal static class ServerHost
+#endif
 {
 	private static readonly Lock gate = new();
 	private readonly record struct ClientWindow(HWND Handle, uint ProcessId);
@@ -22,13 +26,58 @@ internal static class ServerHost
 	private static bool startupGraceExpired;
 	private static Timer? startupGrace;
 	private static bool quitting;
+	private static bool inProcess;
+	private static bool initialized;
 	private static int pendingUpdates;
 	private static SystemTrayIcon? tray;
 	private static DispatcherQueueController controller = null!;
 	private static BackgroundSettingsMonitor settings = null!;
 
+	public static void InitializeInProcess()
+	{
+		lock (gate)
+		{
+			if (initialized)
+				return;
+
+			inProcess = true;
+			initialized = true;
+		}
+
+		controller = DispatcherQueueController.CreateOnDedicatedThread();
+		settings = new BackgroundSettingsMonitor();
+		settings.Changed += OnSettingsChanged;
+		OnSettingsChanged();
+	}
+
+	public static void ShutdownInProcess()
+	{
+		lock (gate)
+		{
+			if (!initialized || !inProcess)
+				return;
+
+			initialized = false;
+		}
+
+		try
+		{
+			ShutdownAsync().GetAwaiter().GetResult();
+		}
+		catch
+		{
+		}
+		finally
+		{
+			Program.DisposeLogs();
+		}
+	}
+
 	internal static void Initialize()
 	{
+		lock (gate)
+			initialized = true;
+
 		controller = DispatcherQueueController.CreateOnDedicatedThread();
 		settings = new BackgroundSettingsMonitor();
 		settings.Changed += OnSettingsChanged;
@@ -138,6 +187,9 @@ internal static class ServerHost
 	{
 		lock (gate)
 		{
+			if (inProcess)
+				return;
+
 			if (clients.Count == 0 && (quitting || (hadClient && pendingUpdates > 0) ||
 				(!settings.KeepRunning && (hadClient || startupGraceExpired))))
 				Program.ExitSignal.TrySetResult(true);

@@ -3,9 +3,9 @@
 
 using Microsoft.Extensions.Logging;
 
+using System.Diagnostics;
 using System.Drawing;
 using System.Runtime.InteropServices;
-using Windows.ApplicationModel;
 using Windows.ApplicationModel.Resources;
 using Windows.Foundation;
 using Windows.System;
@@ -30,7 +30,16 @@ namespace Files.App.Server
 		// Fields
 
 		private static readonly string appEnvironment = "cd_app_env_placeholder".ToLowerInvariant();
-		private readonly ResourceLoader resources = ResourceLoader.GetForViewIndependentUse();
+		private readonly ResourceLoader? resources = AppRuntimeCompat.IsPackaged ? ResourceLoader.GetForViewIndependentUse() : null;
+
+		private string GetResourceString(string key, string fallback)
+		{
+			if (resources is null)
+				return fallback;
+
+			var value = resources.GetString(key);
+			return string.IsNullOrEmpty(value) ? fallback : value;
+		}
 
 		private readonly SystemTrayIconWindow _IconWindow;
 		internal unsafe nint WindowHandle => (nint)_IconWindow.WindowHandle.Value;
@@ -137,8 +146,8 @@ namespace Files.App.Server
 		{
 			var assetFolder = appEnvironment.Contains("preview", StringComparison.Ordinal) ? "Preview"
 				: appEnvironment.Contains("stable", StringComparison.Ordinal) ? "Release" : "Dev";
-			_Icon = new(System.IO.Path.Combine(Package.Current.InstalledPath, "Assets", "AppTiles", assetFolder, "Logo.ico"));
-			_Tooltip = $"{Package.Current.DisplayName}{(Environment.IsPrivilegedProcess ? $" ({resources.GetString("FilesRunningAsAdmin")})" : string.Empty)}";
+			_Icon = new(System.IO.Path.Combine(AppRuntimeCompat.InstalledPath, "Assets", "AppTiles", assetFolder, "Logo.ico"));
+			_Tooltip = $"{AppRuntimeCompat.DisplayName}{(Environment.IsPrivilegedProcess ? $" ({GetResourceString("FilesRunningAsAdmin", "Administrator")})" : string.Empty)}";
 			_taskbarRestartMessageId = PInvoke.RegisterWindowMessage("TaskbarCreated");
 
 			Id = (appEnvironment, Environment.IsPrivilegedProcess) switch
@@ -246,9 +255,9 @@ namespace Files.App.Server
 			using DestroyMenuSafeHandle hMenu = PInvoke.CreatePopupMenu_SafeHandle();
 
 			// Generate the classic context menu
-			PInvoke.AppendMenu(hMenu, MENU_ITEM_FLAGS.MF_BYCOMMAND, WM_FILES_CONTEXTMENU_DOCSLINK, resources.GetString("Documentation"));
+			PInvoke.AppendMenu(hMenu, MENU_ITEM_FLAGS.MF_BYCOMMAND, WM_FILES_CONTEXTMENU_DOCSLINK, GetResourceString("Documentation", "Documentation"));
 			PInvoke.AppendMenu(hMenu, MENU_ITEM_FLAGS.MF_SEPARATOR, 0u, string.Empty);
-			PInvoke.AppendMenu(hMenu, MENU_ITEM_FLAGS.MF_BYCOMMAND, WM_FILES_CONTEXTMENU_QUIT, resources.GetString("Quit"));
+			PInvoke.AppendMenu(hMenu, MENU_ITEM_FLAGS.MF_BYCOMMAND, WM_FILES_CONTEXTMENU_QUIT, GetResourceString("Quit", "Quit"));
 			PInvoke.SetForegroundWindow(_IconWindow.WindowHandle);
 
 			TRACK_POPUP_MENU_FLAGS tRACK_POPUP_MENU_FLAGS =
@@ -275,7 +284,12 @@ namespace Files.App.Server
 
 			_lastLaunchDate = DateTime.Now;
 			if (!ServerHost.ActivateWindow())
-				_ = SafetyExtensions.IgnoreExceptions(() => Launcher.LaunchUriAsync(new Uri("files-max:")).AsTask(), Program.Logger);
+			{
+				if (AppRuntimeCompat.IsPackaged)
+					_ = SafetyExtensions.IgnoreExceptions(() => Launcher.LaunchUriAsync(new Uri("files-max:")).AsTask(), Program.Logger);
+				else if (!string.IsNullOrEmpty(Environment.ProcessPath))
+					SafetyExtensions.IgnoreExceptions(() => Process.Start(new ProcessStartInfo(Environment.ProcessPath) { UseShellExecute = true }), Program.Logger);
+			}
 		}
 
 		private void OnDocumentationClicked()

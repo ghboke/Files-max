@@ -113,7 +113,8 @@ namespace Files.App.Server
 
 		private static async Task<ShellNewEntry> CreateShellNewEntry(string extension, string? fileName, string? command, byte[]? data)
 		{
-			var folder = await SafetyExtensions.IgnoreExceptions(() => ApplicationData.Current.LocalFolder.CreateFolderAsync("extensions", CreationCollisionOption.OpenIfExists).AsTask());
+			var localFolder = await SafetyExtensions.IgnoreExceptions(AppRuntimeCompat.GetLocalFolderAsync);
+			var folder = localFolder is not null ? await SafetyExtensions.IgnoreExceptions(() => localFolder.CreateFolderAsync("extensions", CreationCollisionOption.OpenIfExists).AsTask()) : null;
 			var sampleFile = folder is not null ? await SafetyExtensions.IgnoreExceptions(() => folder.CreateFileAsync("file" + extension, CreationCollisionOption.OpenIfExists).AsTask()) : null;
 
 			var displayType = sampleFile is not null ? sampleFile.DisplayType : $"file {extension}";

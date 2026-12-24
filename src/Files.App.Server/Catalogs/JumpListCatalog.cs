@@ -114,13 +114,16 @@ internal static class JumpListCatalog
 
 	private static async Task ModifyAsync(Action<JumpList> action, bool save = true)
 	{
+		if (!AppRuntimeCompat.IsPackaged)
+			return;
+
 		await gate.WaitAsync();
 		try
 		{
-			PInvoke.SetCurrentProcessExplicitAppUserModelID($"{Package.Current.Id.FamilyName}!App").ThrowOnFailure();
+			PInvoke.SetCurrentProcessExplicitAppUserModelID($"{AppRuntimeCompat.PackageFamilyName}!App").ThrowOnFailure();
 			if (!JumpList.IsSupported())
 				return;
-			using var lease = await Task.Run(() => FileWriteLease.Acquire(Path.Combine(Windows.Storage.ApplicationData.Current.LocalFolder.Path, "jump-list")));
+			using var lease = await Task.Run(() => FileWriteLease.Acquire(Path.Combine(AppRuntimeCompat.LocalFolderPath, "jump-list")));
 			var list = await JumpList.LoadCurrentAsync();
 			list.SystemGroupKind = JumpListSystemGroupKind.None;
 			action(list);

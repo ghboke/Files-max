@@ -41,11 +41,10 @@ namespace Files.App.Helpers
 			var elapsed = _stretchStopwatch.Elapsed;
 			_stretchStopwatch.Reset();
 
-			var values = ApplicationData.Current.LocalSettings.Values;
-			values.TryGetValue(ActiveTimeKey, out var totalTime);
-			values.TryGetValue(StretchCountKey, out var totalStretches);
-			values[ActiveTimeKey] = (totalTime as double? ?? 0d) + elapsed.TotalSeconds;
-			values[StretchCountKey] = (totalStretches as int? ?? 0) + 1;
+			var totalTime = AppRuntimeCompat.GetLocalSetting(ActiveTimeKey, 0d);
+			var totalStretches = AppRuntimeCompat.GetLocalSetting(StretchCountKey, 0);
+			AppRuntimeCompat.SetLocalSetting(ActiveTimeKey, totalTime + elapsed.TotalSeconds);
+			AppRuntimeCompat.SetLocalSetting(StretchCountKey, totalStretches + 1);
 		}
 
 		/// <summary>
@@ -56,19 +55,18 @@ namespace Files.App.Helpers
 			if (!SentrySdk.IsEnabled)
 				return;
 
-			var values = ApplicationData.Current.LocalSettings.Values;
-			values.TryGetValue(ActiveTimeKey, out var totalTime);
-			if (totalTime is not double activeTimeSeconds || activeTimeSeconds <= 0d)
+			var activeTimeSeconds = AppRuntimeCompat.GetLocalSetting(ActiveTimeKey, 0d);
+			if (activeTimeSeconds <= 0d)
 				return;
 
 			var transaction = SentrySdk.StartTransaction(TransactionName, TransactionOperation);
 			transaction.SetMeasurement("active_time", activeTimeSeconds, MeasurementUnit.Duration.Second);
-			if (values.TryGetValue(StretchCountKey, out var totalStretches) && totalStretches is int stretchCount)
+			if (AppRuntimeCompat.TryGetLocalSetting(StretchCountKey, out var totalStretches) && totalStretches is int stretchCount)
 				transaction.SetMeasurement("active_stretches", stretchCount);
 			transaction.Finish();
 
-			values.Remove(ActiveTimeKey);
-			values.Remove(StretchCountKey);
+			AppRuntimeCompat.RemoveLocalSetting(ActiveTimeKey);
+			AppRuntimeCompat.RemoveLocalSetting(StretchCountKey);
 		}
 	}
 }

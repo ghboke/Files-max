@@ -447,6 +447,13 @@ namespace Files.App.Helpers
 			if (string.IsNullOrWhiteSpace(path))
 				return Task.FromResult(false);
 
+			if (!AppRuntimeCompat.IsPackaged && !string.IsNullOrEmpty(Environment.ProcessPath))
+			{
+				var psi = new ProcessStartInfo(Environment.ProcessPath) { UseShellExecute = true };
+				psi.ArgumentList.Add(path);
+				return Task.FromResult(Process.Start(psi) is not null);
+			}
+
 			var folderUri = new Uri($"files-max:?folder={Uri.EscapeDataString(path)}");
 
 			return Launcher.LaunchUriAsync(folderUri).AsTask();
@@ -454,6 +461,12 @@ namespace Files.App.Helpers
 
 		public static Task<bool> OpenTabInNewWindowAsync(string tabArgs, int? dropX = null, int? dropY = null)
 		{
+			if (!AppRuntimeCompat.IsPackaged && !string.IsNullOrEmpty(Environment.ProcessPath))
+			{
+				var psi = new ProcessStartInfo(Environment.ProcessPath) { UseShellExecute = true };
+				return Task.FromResult(Process.Start(psi) is not null);
+			}
+
 			var drop = dropX is int x && dropY is int y ? $"&x={x}&y={y}" : "";
 			return Launcher.LaunchUriAsync(new Uri($"files-max:?tab={Uri.EscapeDataString(tabArgs)}{drop}")).AsTask();
 		}
@@ -470,6 +483,12 @@ namespace Files.App.Helpers
 
 		public static Task LaunchNewWindowAsync()
 		{
+			if (!AppRuntimeCompat.IsPackaged && !string.IsNullOrEmpty(Environment.ProcessPath))
+			{
+				Process.Start(new ProcessStartInfo(Environment.ProcessPath) { UseShellExecute = true });
+				return Task.CompletedTask;
+			}
+
 			return Launcher.LaunchUriAsync(new Uri("files-max:?window=")).AsTask();
 		}
 

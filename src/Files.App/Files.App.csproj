@@ -51,6 +51,17 @@
         <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
     </PropertyGroup>
 
+    <PropertyGroup Condition="'$(UnpackagedBuild)' == 'true'">
+        <WindowsPackageType>None</WindowsPackageType>
+        <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+        <SelfContained>true</SelfContained>
+        <AppxPackage>false</AppxPackage>
+        <GenerateAppxPackageOnBuild>false</GenerateAppxPackageOnBuild>
+        <CopyOutputSymbolsToPublishDirectory>false</CopyOutputSymbolsToPublishDirectory>
+        <DefineConstants>$(DefineConstants);UNPACKAGED_BUILD</DefineConstants>
+        <CsWinRTIncludes>Microsoft.UI.Content.ContentExternalOutputLink;Microsoft.UI.Content.IContentExternalOutputLink</CsWinRTIncludes>
+    </PropertyGroup>
+
     <PropertyGroup Condition="'$(SENTRY_AUTH_TOKEN)' != ''">
         <SentryOrg>files-org</SentryOrg>
         <SentryProject>files-app</SentryProject>
@@ -72,16 +83,17 @@
         <DirectPInvoke Include="CRYPT32" />
         <DirectPInvoke Include="GDI32" />
         <DirectPInvoke Include="KERNEL32.dll" />
-        <DirectPInvoke Include="Microsoft.WindowsAppRuntime.Bootstrap" />
+        <DirectPInvoke Include="Microsoft.WindowsAppRuntime.Bootstrap" Condition="'$(UnpackagedBuild)' != 'true'" />
         <DirectPInvoke Include="OLE32" />
         <DirectPInvoke Include="OLEAUT32" />
         <DirectPInvoke Include="USER32" />
         <DirectPInvoke Include="MPR" />
-        <_WindowsAppRuntimeBootstrapLibrary Include="@(WindowsAppSdkComponentPackages->'%(FullPath)lib\native\$(Platform)\Microsoft.WindowsAppRuntime.Bootstrap.lib')" />
+        <_WindowsAppRuntimeBootstrapLibrary Include="@(WindowsAppSdkComponentPackages->'%(FullPath)lib\native\$(Platform)\Microsoft.WindowsAppRuntime.Bootstrap.lib')" Condition="'$(UnpackagedBuild)' != 'true'" />
         <NativeLibrary Include="runtimeobject.lib" />
         <NativeLibrary Include="cfgmgr32.lib" />
         <NativeLibrary Include="mpr.lib" />
-        <NativeLibrary Include="@(_WindowsAppRuntimeBootstrapLibrary->Exists())" />
+        <NativeLibrary Include="gdi32.lib" Condition="'$(UnpackagedBuild)' == 'true'" />
+        <NativeLibrary Include="@(_WindowsAppRuntimeBootstrapLibrary->Exists())" Condition="'$(UnpackagedBuild)' != 'true'" />
     </ItemGroup>
   
     <ItemGroup>
@@ -107,6 +119,10 @@
         </Content>
         <Content Include="7zArm64.dll" Condition="'$(Platform)' == 'arm64'">
             <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+        </Content>
+        <Content Update="Assets\**" Condition="'$(UnpackagedBuild)' == 'true'">
+            <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+            <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
         </Content>
     </ItemGroup>
 
@@ -160,8 +176,8 @@
 
     <ItemGroup>
         <CsWinRTInputs Include="Assets\Libraries\Microsoft.UI.winmd" />
-        <CsWinRTInputs Include="..\Files.App.Server\bin\$(Platform)\$(Configuration)\$(TargetFramework)\win-$(Platform)\Files.App.Server.winmd" />
-        <None Include="..\Files.App.Server\bin\$(Platform)\$(Configuration)\$(TargetFramework)\win-$(Platform)\Files.App.Server.winmd">
+        <CsWinRTInputs Include="..\Files.App.Server\bin\$(Platform)\$(Configuration)\$(TargetFramework)\win-$(Platform)\Files.App.Server.winmd" Condition="'$(UnpackagedBuild)' != 'true'" />
+        <None Include="..\Files.App.Server\bin\$(Platform)\$(Configuration)\$(TargetFramework)\win-$(Platform)\Files.App.Server.winmd" Condition="'$(UnpackagedBuild)' != 'true'">
           <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
             <Link>Files.App.Server.winmd</Link>
             <Visible>false</Visible>
@@ -169,7 +185,8 @@
     </ItemGroup>
 
     <ItemGroup>
-        <ProjectReference Include="..\Files.App.BackgroundTasks\Files.App.BackgroundTasks.csproj" />
+        <ProjectReference Include="..\Files.App.BackgroundTasks\Files.App.BackgroundTasks.csproj" Condition="'$(UnpackagedBuild)' != 'true'" />
+        <ProjectReference Include="..\Files.App.Server\Files.App.Server.csproj" Condition="'$(UnpackagedBuild)' == 'true'" />
         <ProjectReference Include="..\Files.App.Controls\Files.App.Controls.csproj" />
         <ProjectReference Include="..\Files.Storage\Files.Storage.csproj" />
         <ProjectReference Include="..\Files.Shared\Files.Shared.csproj" />
@@ -182,7 +199,7 @@
 
     <!-- Files.App.Server is an out-of-process COM server, not a project reference.
          Build it before we resolve assemblies so its .winmd is available for CsWinRT. -->
-    <Target Name="BuildFilesAppServer" BeforeTargets="ResolveAssemblyReferences">
+    <Target Name="BuildFilesAppServer" BeforeTargets="ResolveAssemblyReferences" Condition="'$(UnpackagedBuild)' != 'true'">
         <MSBuild Projects="$(FilesAppServerProject)" Targets="Build" Properties="Configuration=$(Configuration);Platform=$(Platform)" />
     </Target>
 

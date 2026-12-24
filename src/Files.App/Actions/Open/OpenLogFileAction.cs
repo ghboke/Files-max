@@ -30,7 +30,8 @@ namespace Files.App.Actions
 		{
 			try
 			{
-				var debugFile = await ApplicationData.Current.LocalFolder.TryGetItemAsync($"debug_{(Environment.IsPrivilegedProcess ? "privileged" : "unprivileged")}.log") as StorageFile;
+				var localFolder = await AppRuntimeCompat.GetLocalFolderAsync();
+				var debugFile = await localFolder.TryGetItemAsync($"debug_{(Environment.IsPrivilegedProcess ? "privileged" : "unprivileged")}.log") as StorageFile;
 
 				if (debugFile != null && !await Launcher.LaunchFileAsync(debugFile))
 				{
