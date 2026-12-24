@@ -95,6 +95,46 @@ namespace Files.App.Utils.Shell
 			}
 		}
 
+		/// <summary>Starts a native Win32 Shell drag-and-drop operation for the supplied file system paths.</summary>
+		public static uint DoFileDragDrop(HWND ownerHwnd, IReadOnlyList<string> paths)
+		{
+			if (paths.Count == 0)
+				return 0;
+
+			var items = new List<ShellItem>(paths.Count);
+			try
+			{
+				foreach (string path in paths)
+				{
+					try
+					{
+						items.Add(new(path));
+					}
+					catch
+					{
+					}
+				}
+
+				if (items.Count == 0)
+					return 0;
+
+				IDataObject dataObject = Create(items);
+				SetFileDropList(dataObject, paths);
+
+				const Windows.Win32.System.Ole.DROPEFFECT allowedEffects =
+					Windows.Win32.System.Ole.DROPEFFECT.DROPEFFECT_COPY |
+					Windows.Win32.System.Ole.DROPEFFECT.DROPEFFECT_MOVE |
+					Windows.Win32.System.Ole.DROPEFFECT.DROPEFFECT_LINK;
+				PInvoke.SHDoDragDrop(ownerHwnd, dataObject, null, allowedEffects, out var performedEffect);
+				return (uint)performedEffect;
+			}
+			finally
+			{
+				foreach (ShellItem item in items)
+					item.Dispose();
+			}
+		}
+
 		private static ShellItem? GetCommonParent(IReadOnlyList<ShellItem> items)
 		{
 			ShellItem? commonParent = items[0].Parent;

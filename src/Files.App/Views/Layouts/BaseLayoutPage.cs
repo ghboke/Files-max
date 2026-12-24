@@ -368,14 +368,36 @@ namespace Files.App.Views.Layouts
 
 		// Methods
 
+		private PointerEventHandler? _elevatedDragPointerMovedHandler;
+		private PointerEventHandler? _elevatedDragPointerReleasedHandler;
+		private ListedItem? _pendingNativeDragItem;
+		private Windows.Foundation.Point _pendingNativeDragOrigin;
+		private uint _pendingNativeDragPointerId;
+
 		private void HookBaseEvents()
 		{
 			ItemManipulationModel.RefreshItemsOpacityInvoked += ItemManipulationModel_RefreshItemsOpacityInvoked;
+			if (!AllowItemDrag)
+			{
+				_elevatedDragPointerMovedHandler ??= new PointerEventHandler(ElevatedDrag_PointerMoved);
+				_elevatedDragPointerReleasedHandler ??= new PointerEventHandler(ElevatedDrag_PointerReleased);
+				AddHandler(UIElement.PointerMovedEvent, _elevatedDragPointerMovedHandler, true);
+				AddHandler(UIElement.PointerReleasedEvent, _elevatedDragPointerReleasedHandler, true);
+				AddHandler(UIElement.PointerCanceledEvent, _elevatedDragPointerReleasedHandler, true);
+			}
 		}
 
 		private void UnhookBaseEvents()
 		{
 			ItemManipulationModel.RefreshItemsOpacityInvoked -= ItemManipulationModel_RefreshItemsOpacityInvoked;
+			if (_elevatedDragPointerMovedHandler is not null)
+				RemoveHandler(UIElement.PointerMovedEvent, _elevatedDragPointerMovedHandler);
+			if (_elevatedDragPointerReleasedHandler is not null)
+			{
+				RemoveHandler(UIElement.PointerReleasedEvent, _elevatedDragPointerReleasedHandler);
+				RemoveHandler(UIElement.PointerCanceledEvent, _elevatedDragPointerReleasedHandler);
+			}
+			_pendingNativeDragItem = null;
 			jumpTimer?.Stop();
 			if (jumpTimer is not null)
 			{
@@ -1716,6 +1738,98 @@ namespace Files.App.Views.Layouts
 			else if (e.GetCurrentPoint(selectorItem).Properties.IsLeftButtonPressed)
 			{
 				selectorItem.IsSelected = true;
+			}
+
+			if (!AllowItemDrag &&
+				!IsRenamingItem &&
+				!isDraggingSelectionRectangle &&
+				e.Pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Mouse &&
+				e.GetCurrentPoint(selectorItem).Properties.IsLeftButtonPressed &&
+				!e.KeyModifiers.HasFlag(VirtualKeyModifiers.Control))
+			{
+				_pendingNativeDragItem = GetItemFromElement(selectorItem);
+				_pendingNativeDragOrigin = e.GetCurrentPoint(null).Position;
+				_pendingNativeDragPointerId = e.Pointer.PointerId;
+			}
+			else
+			{
+				_pendingNativeDragItem = null;
+			}
+		}
+
+		private void ElevatedDrag_PointerMoved(object sender, PointerRoutedEventArgs e)
+		{
+			if (_pendingNativeDragItem is null || e.Pointer.PointerId != _pendingNativeDragPointerId)
+				return;
+
+			if (IsRenamingItem || isDraggingSelectionRectangle || itemDragging)
+			{
+				_pendingNativeDragItem = null;
+				return;
+			}
+
+			var pt = e.GetCurrentPoint(null);
+			if (!pt.Properties.IsLeftButtonPressed)
+			{
+				_pendingNativeDragItem = null;
+				return;
+			}
+
+			if (Math.Abs(pt.Position.X - _pendingNativeDragOrigin.X) < 6 &&
+				Math.Abs(pt.Position.Y - _pendingNativeDragOrigin.Y) < 6)
+			{
+				return;
+			}
+
+			var anchorItem = _pendingNativeDragItem;
+			_pendingNativeDragItem = null;
+
+			List<ListedItem> itemsToDrag;
+			if (SelectedItems is { Count: > 0 } && SelectedItems.Contains(anchorItem))
+				itemsToDrag = [.. SelectedItems];
+			else
+				itemsToDrag = [anchorItem];
+
+			var paths = new List<string>(itemsToDrag.Count);
+			foreach (var item in itemsToDrag)
+			{
+				var rawPath = item.IsRecycleBinItem
+					? ShellPath.GetRecycleBinParsingName(item.GetRequiredPath())
+					: item.ItemPath;
+				if (!string.IsNullOrWhiteSpace(rawPath) && System.IO.Path.IsPathRooted(rawPath))
+					paths.Add(rawPath);
+			}
+
+			if (paths.Count == 0)
+				return;
+
+			DispatcherQueue.TryEnqueue(() => StartElevatedNativeDrag(paths));
+		}
+
+		private void ElevatedDrag_PointerReleased(object sender, PointerRoutedEventArgs e)
+		{
+			_pendingNativeDragItem = null;
+		}
+
+		private void StartElevatedNativeDrag(IReadOnlyList<string> paths)
+		{
+			if (itemDragging || paths.Count == 0)
+				return;
+
+			itemDragging = true;
+			MainWindow.Instance.SetCanWindowToFront(false);
+			try
+			{
+				ShellDataObject.DoFileDragDrop(new(MainWindow.Instance.WindowHandle), paths);
+			}
+			catch (Exception ex)
+			{
+				App.Logger.LogWarning(ex, "Elevated native Shell drag-and-drop failed.");
+			}
+			finally
+			{
+				itemDragging = false;
+				MainWindow.Instance.SetCanWindowToFront(true);
 			}
 		}
 

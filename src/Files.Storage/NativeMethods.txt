@@ -465,3 +465,4 @@ DragQueryPoint
 DragFinish
 ChangeWindowMessageFilterEx
 RevokeDragDrop
+SHDoDragDrop
