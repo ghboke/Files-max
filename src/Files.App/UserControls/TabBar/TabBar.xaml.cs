@@ -5,6 +5,7 @@ using CommunityToolkit.WinUI;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Shapes;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Storage;
@@ -465,16 +466,74 @@ namespace Files.App.UserControls.TabBar
 		private void DragAreaRectangle_Loaded(object sender, RoutedEventArgs e)
 			=> this.RunAfterNextRender(UpdateTitleBarInsets);
 
+		private bool _themeHooked;
+
+		private void TitleBarMenuButton_Loaded(object sender, RoutedEventArgs e)
+		{
+			SyncTitleBarMenuButtonColors();
+			if (!_themeHooked)
+			{
+				_themeHooked = true;
+				var themeService = Ioc.Default.GetService<IAppThemeModeService>();
+				if (themeService is not null)
+					themeService.AppThemeModeChanged += (_, _) => SyncTitleBarMenuButtonColors();
+				ActualThemeChanged += (_, _) => SyncTitleBarMenuButtonColors();
+			}
+		}
+
+		private void SyncTitleBarMenuButtonColors()
+		{
+			var titleBar = MainWindow.Instance.AppWindow?.TitleBar;
+			if (titleBar is null)
+				return;
+
+			static void SetBrushColor(ResourceDictionary resources, string key, Windows.UI.Color color)
+			{
+				if (resources.TryGetValue(key, out var existing) && existing is SolidColorBrush brush)
+					brush.Color = color;
+				else
+					resources[key] = new SolidColorBrush(color);
+			}
+
+			if (titleBar.ButtonHoverBackgroundColor is Windows.UI.Color hoverColor)
+			{
+				SetBrushColor(TitleBarMenuButton.Resources, "ButtonBackgroundPointerOver", hoverColor);
+				var pressedColor = titleBar.ButtonPressedBackgroundColor
+					?? Windows.UI.Color.FromArgb((byte)Math.Min(255, hoverColor.A + 20), hoverColor.R, hoverColor.G, hoverColor.B);
+				SetBrushColor(TitleBarMenuButton.Resources, "ButtonBackgroundPressed", pressedColor);
+			}
+
+			if (titleBar.ButtonForegroundColor is Windows.UI.Color fgColor)
+			{
+				if (TitleBarMenuButton.Foreground is SolidColorBrush existingFg)
+					existingFg.Color = fgColor;
+				else
+					TitleBarMenuButton.Foreground = new SolidColorBrush(fgColor);
+
+				SetBrushColor(TitleBarMenuButton.Resources, "ButtonForeground", fgColor);
+				SetBrushColor(TitleBarMenuButton.Resources, "ButtonForegroundPointerOver", fgColor);
+				SetBrushColor(TitleBarMenuButton.Resources, "ButtonForegroundPressed", fgColor);
+			}
+		}
+
 		private void UpdateTitleBarInsets()
 		{
 			var scale = PortableDragArea.XamlRoot?.RasterizationScale ?? 1.0;
+			var titleBar = MainWindow.Instance.AppWindow.TitleBar;
 			var captionInset = (AppLanguageHelper.IsPreferredLanguageRtl
-				? MainWindow.Instance.AppWindow.TitleBar.LeftInset
-				: MainWindow.Instance.AppWindow.TitleBar.RightInset) / scale;
+				? titleBar.LeftInset
+				: titleBar.RightInset) / scale;
 
 			var captionWidth = captionInset > 0 ? captionInset : 138;
-			RightPaddingColumn.Width = new(captionWidth + 40);
+			RightPaddingColumn.Width = new(captionWidth + 46);
 			PortableRightPaddingColumn.Width = new(captionWidth);
+
+			var captionHeight = titleBar.Height / scale;
+			if (captionHeight >= 24 && captionHeight <= 64)
+			{
+				PortableTitleBarGrid.Height = captionHeight;
+				TitleBarMenuButton.Height = captionHeight;
+			}
 		}
 
 		private IShellPanesPage? GetActivePaneHolder()

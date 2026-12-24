@@ -450,6 +450,7 @@ namespace Files.App.Helpers
 			if (!AppRuntimeCompat.IsPackaged && !string.IsNullOrEmpty(Environment.ProcessPath))
 			{
 				var psi = new ProcessStartInfo(Environment.ProcessPath) { UseShellExecute = true };
+				psi.ArgumentList.Add("-NewWindow");
 				psi.ArgumentList.Add(path);
 				return Task.FromResult(Process.Start(psi) is not null);
 			}
@@ -464,6 +465,7 @@ namespace Files.App.Helpers
 			if (!AppRuntimeCompat.IsPackaged && !string.IsNullOrEmpty(Environment.ProcessPath))
 			{
 				var psi = new ProcessStartInfo(Environment.ProcessPath) { UseShellExecute = true };
+				psi.ArgumentList.Add("-NewWindow");
 				return Task.FromResult(Process.Start(psi) is not null);
 			}
 
@@ -485,7 +487,9 @@ namespace Files.App.Helpers
 		{
 			if (!AppRuntimeCompat.IsPackaged && !string.IsNullOrEmpty(Environment.ProcessPath))
 			{
-				Process.Start(new ProcessStartInfo(Environment.ProcessPath) { UseShellExecute = true });
+				var psi = new ProcessStartInfo(Environment.ProcessPath) { UseShellExecute = true };
+				psi.ArgumentList.Add("-NewWindow");
+				Process.Start(psi);
 				return Task.CompletedTask;
 			}
 

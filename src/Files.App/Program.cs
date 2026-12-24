@@ -75,6 +75,10 @@ namespace Files.App
 			}
 
 			var commandLineArgs = GetCommandLineArgs(activatedArgs);
+			var forceNewWindow = Environment.GetCommandLineArgs().Skip(1).Any(arg =>
+				string.Equals(arg, "-NewWindow", StringComparison.OrdinalIgnoreCase) ||
+				string.Equals(arg, "/NewWindow", StringComparison.OrdinalIgnoreCase)) ||
+				(commandLineArgs?.Contains("-NewWindow", StringComparison.OrdinalIgnoreCase) ?? false);
 
 			if (commandLineArgs is not null)
 			{
@@ -100,9 +104,10 @@ namespace Files.App
 					}
 				}
 
-				// Always open a new instance for OpenDialog, never open new instance for "-Tag" command
-				if (parsedCommands is null || !parsedCommands.Any(x => x.Type == ParsedCommandType.OutputPath) &&
-					(OpenTabInExistingInstance || parsedCommands.Any(x => x.Type == ParsedCommandType.TagFiles)))
+				// Always open a new instance for OpenDialog or explicit -NewWindow; never open new instance for "-Tag" command
+				if (!forceNewWindow &&
+					(parsedCommands is null || !parsedCommands.Any(x => x.Type == ParsedCommandType.OutputPath) &&
+					(OpenTabInExistingInstance || parsedCommands.Any(x => x.Type == ParsedCommandType.TagFiles))))
 				{
 					if (TryRedirectActivationToExistingInstance(activatedArgs))
 						return;
@@ -121,7 +126,7 @@ namespace Files.App
 				}
 			}
 
-			if (OpenTabInExistingInstance && commandLineArgs is null)
+			if (!forceNewWindow && OpenTabInExistingInstance && commandLineArgs is null)
 			{
 				if (activatedArgs.Data is ILaunchActivatedEventArgs launchArgs)
 				{

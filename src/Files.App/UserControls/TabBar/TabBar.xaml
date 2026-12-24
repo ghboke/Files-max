@@ -278,7 +278,7 @@
 			<!--  Compact TitleBar with Right-Side Main Menu next to Minimize Button  -->
 			<Grid
 				x:Name="PortableTitleBarGrid"
-				Height="34"
+				Height="32"
 				Padding="12,0,0,0">
 				<Grid.ColumnDefinitions>
 					<ColumnDefinition Width="Auto" />
@@ -306,22 +306,33 @@
 					IsHitTestVisible="False"
 					Text="Files Max" />
 
-				<!--  Main Menu Button placed directly to the left of Minimize button  -->
+				<!--  Main Menu Button placed directly to the left of Minimize button, matching native Win11 caption button metrics & hover colors  -->
 				<Button
 					x:Name="TitleBarMenuButton"
 					Grid.Column="2"
-					Width="40"
-					Height="30"
-					Margin="0,0,4,0"
+					Width="46"
+					Height="32"
+					Margin="0"
 					Padding="0"
 					HorizontalAlignment="Center"
-					VerticalAlignment="Center"
+					VerticalAlignment="Top"
 					Background="Transparent"
 					BorderThickness="0"
+					CornerRadius="0"
 					IsTabStop="False"
+					Loaded="TitleBarMenuButton_Loaded"
 					ToolTipService.Placement="Bottom"
 					ToolTipService.ToolTip="菜单">
-					<FontIcon FontSize="14" Glyph="&#xE700;" />
+					<Button.Resources>
+						<SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="{ThemeResource SystemBaseLowColor}" />
+						<SolidColorBrush x:Key="ButtonBackgroundPressed" Color="{ThemeResource SystemBaseMediumLowColor}" />
+						<SolidColorBrush x:Key="ButtonBorderBrushPointerOver" Color="Transparent" />
+						<SolidColorBrush x:Key="ButtonBorderBrushPressed" Color="Transparent" />
+						<SolidColorBrush x:Key="ButtonForeground" Color="{ThemeResource SystemBaseHighColor}" />
+						<SolidColorBrush x:Key="ButtonForegroundPointerOver" Color="{ThemeResource SystemBaseHighColor}" />
+						<SolidColorBrush x:Key="ButtonForegroundPressed" Color="{ThemeResource SystemBaseHighColor}" />
+					</Button.Resources>
+					<FontIcon FontSize="12" Glyph="&#xE700;" />
 					<Button.Flyout>
 						<MenuFlyout
 							x:Name="TitleBarMenuFlyout"

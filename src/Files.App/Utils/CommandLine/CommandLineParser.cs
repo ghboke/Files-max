@@ -144,6 +144,14 @@ namespace Files.App.Utils.CommandLine
 
 			if (args is not null)
 			{
+				// Strip instance-control flag (-NewWindow) before command parsing so it is never treated as a path
+				if (args.Length > 1)
+				{
+					args = [args[0], .. args.Skip(1).Where(a =>
+						!string.Equals(a, "-NewWindow", StringComparison.OrdinalIgnoreCase) &&
+						!string.Equals(a, "/NewWindow", StringComparison.OrdinalIgnoreCase))];
+				}
+
 				//if - or / are not used then add the command as-is
 
 				if (args.Length > 2)
