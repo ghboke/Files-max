@@ -591,6 +591,27 @@ namespace Files.App.Helpers
 
 			string? previousDir = associatedInstance.ShellViewModel.WorkingDirectory;
 
+			// Fast path: when the caller already knows this is a regular directory (e.g. double-clicking a folder
+			// in the file list), navigate immediately without synchronous UI-thread Win32/SMB probes or awaiting
+			// StorageFolder / SHAddToRecentDocs. Access errors are handled by ShellViewModel during enumeration.
+			if (itemType == FilesystemItemType.Directory &&
+				!FileExtensionHelpers.IsShortcutOrUrlFile(path) &&
+				!ZipStorageFolder.IsZipPath(path) &&
+				!LibraryManager.IsLibraryPath(path) &&
+				!ShellStorageFolder.IsShellPath(path))
+			{
+				var userSettings = Ioc.Default.GetRequiredService<IUserSettingsService>();
+				await OpenPath(forceOpenInNewTab, userSettings.FoldersSettingsService.OpenFoldersInNewTab, path, associatedInstance, selectItems);
+
+				if (!openSilent && !DriveHelpers.IsNetworkPath(path))
+				{
+					var recentPath = path;
+					_ = STATask.RunPooled(() => WindowsRecentItemsService.Add(recentPath), App.Logger);
+				}
+
+				return true;
+			}
+
 			var fileAttributes = Win32Helper.GetFileAttributes(path);
 			bool isDirectory = fileAttributes.HasFlag(System.IO.FileAttributes.Directory);
 
@@ -716,19 +737,16 @@ namespace Files.App.Helpers
 				if (associatedInstance.ShellViewModel is not null)
 				{
 					opened = await associatedInstance.ShellViewModel.GetFolderWithPathFromPathAsync(path)
-						.OnSuccess(async (childFolder) =>
+						.OnSuccess((childFolder) =>
 						{
 							var folder = childFolder!;
-							// Add location to Recent Items List.
-							// File.Exists distinguishes an archive root (real file on disk) from an inner path like "archive.zip\sub".
-							await STATask.RunPooled(() =>
+							// Add location to Recent Items List in the background so SHAddToRecentDocs never blocks navigation.
+							if (folder.Item is SystemStorageFolder ||
+								(folder.Item is ZipStorageFolder && File.Exists(folder.Path)))
 							{
-								if (folder.Item is SystemStorageFolder ||
-									(folder.Item is ZipStorageFolder && File.Exists(folder.Path)))
-									return WindowsRecentItemsService.Add(folder.Path);
-
-								return false;
-							}, App.Logger);
+								var recentPath = folder.Path;
+								_ = STATask.RunPooled(() => WindowsRecentItemsService.Add(recentPath), App.Logger);
+							}
 						});
 				}
 				if (!opened)

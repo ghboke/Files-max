@@ -1112,6 +1112,8 @@ namespace Files.App.Views.Layouts
 				UpdatePrimaryHeader();
 		}
 
+		private string[]? _lastAppliedColumnOrder;
+
 		private void ApplyHeaderColumnOrder()
 		{
 			var definitions = HeaderGrid.ColumnDefinitions;
@@ -1123,13 +1125,36 @@ namespace Files.App.Views.Layouts
 				_fixedHeaderColumnDefinitions = [definitions[0], definitions[1], definitions[2]];
 			}
 
+			var orderedIds = ColumnsViewModel.OrderedColumns.Ids;
+			if (_lastAppliedColumnOrder is not null &&
+				_columnHeaders.Count > 0 &&
+				_lastAppliedColumnOrder.Length == orderedIds.Count &&
+				_headerColumnIndices?.Count == orderedIds.Count)
+			{
+				var unchanged = true;
+				for (int i = 0; i < orderedIds.Count; i++)
+				{
+					if (_lastAppliedColumnOrder[i] != orderedIds[i])
+					{
+						unchanged = false;
+						break;
+					}
+				}
+
+				if (unchanged)
+				{
+					UpdatePrimaryHeader();
+					return;
+				}
+			}
+
 			SyncColumnHeaders();
 
 			var columnIndices = new Dictionary<string, int>(_columnHeaders.Count);
 			definitions.Clear();
 			definitions.Add(_fixedHeaderColumnDefinitions[0]);
 			definitions.Add(_fixedHeaderColumnDefinitions[1]);
-			foreach (var id in ColumnsViewModel.OrderedColumns.Ids)
+			foreach (var id in orderedIds)
 			{
 				if (!_columnHeaders.TryGetValue(id, out var columnHeader))
 					continue;
@@ -1140,6 +1165,7 @@ namespace Files.App.Views.Layouts
 			}
 			definitions.Add(_fixedHeaderColumnDefinitions[2]);
 			_headerColumnIndices = columnIndices;
+			_lastAppliedColumnOrder = [.. orderedIds];
 			Grid.SetColumnSpan(ColumnReorderGhost, definitions.Count);
 
 			foreach (var (id, columnHeader) in _columnHeaders)
@@ -1184,6 +1210,7 @@ namespace Files.App.Views.Layouts
 			}
 
 			_columnHeaders.Clear();
+			_lastAppliedColumnOrder = null;
 			ApplyHeaderColumnOrder();
 		}
 

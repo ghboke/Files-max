@@ -1,6 +1,7 @@
 // Copyright (c) Files Community
 // Licensed under the MIT License.
 
+using System.Collections.Concurrent;
 using Windows.Win32;
 
 namespace Files.App.Helpers
@@ -18,6 +19,9 @@ namespace Files.App.Helpers
 
 		private static readonly Lazy<LayoutPreferencesDatabaseManager> _databaseInstance =
 			new(() => new LayoutPreferencesDatabaseManager());
+
+		private static readonly ConcurrentDictionary<string, LayoutPreferencesItem?> _pathPreferencesCache =
+			new(StringComparer.OrdinalIgnoreCase);
 
 		private readonly FolderLayoutModes? _rootLayoutMode;
 
@@ -295,9 +299,16 @@ namespace Files.App.Helpers
 
 		public bool IsPathUsingDefaultLayout(string? path)
 		{
-			return UserSettingsService.LayoutSettingsService.SyncFolderPreferencesAcrossDirectories ||
-				string.IsNullOrEmpty(path) ||
-				GetLayoutPreferencesFromDatabase(path, Win32Helper.GetFolderFRN(path)) is null;
+			if (UserSettingsService.LayoutSettingsService.SyncFolderPreferencesAcrossDirectories ||
+				string.IsNullOrEmpty(path))
+				return true;
+
+			var trimmed = path.TrimPath() ?? string.Empty;
+			if (_pathPreferencesCache.TryGetValue(trimmed, out var cached))
+				return cached is null;
+
+			ulong? frn = DriveHelpers.IsNetworkPath(trimmed) ? null : Win32Helper.GetFolderFRN(trimmed);
+			return GetLayoutPreferencesFromDatabase(trimmed, frn) is null;
 		}
 
 		public void ToggleLayoutModeColumnView(bool manuallySet)
@@ -433,10 +444,12 @@ namespace Files.App.Helpers
 		{
 			if (!UserSettingsService.LayoutSettingsService.SyncFolderPreferencesAcrossDirectories)
 			{
-				var folderFRN = Win32Helper.GetFolderFRN(path);
 				var trimmedFolderPath = path.TrimPath();
 				if (trimmedFolderPath is not null)
+				{
+					var folderFRN = DriveHelpers.IsNetworkPath(trimmedFolderPath) ? null : Win32Helper.GetFolderFRN(trimmedFolderPath);
 					SetLayoutPreferencesToDatabase(trimmedFolderPath, folderFRN, preferencesItem);
+				}
 			}
 			else
 			{
@@ -581,10 +594,24 @@ namespace Files.App.Helpers
 				path = path.TrimPath() ?? string.Empty;
 				bool? usesDefaultLayout = null;
 
+				if (_pathPreferencesCache.TryGetValue(path, out var cachedItem))
+				{
+					isDefaultLayout = cachedItem is null;
+					return cachedItem ?? GetDefaultLayoutPreferences(path);
+				}
+
 				var preferencesItem = SafetyExtensions.IgnoreExceptions(() =>
 				{
 					if (path.StartsWith("tag:", StringComparison.Ordinal))
 						return GetLayoutPreferencesFromDatabase("Home", null);
+
+					// Network paths: skip synchronous UI-thread CreateFileW (GetFolderFRN & legacy NTFS ADS probe)
+					if (DriveHelpers.IsNetworkPath(path))
+					{
+						var netPref = GetLayoutPreferencesFromDatabase(path, null);
+						usesDefaultLayout = netPref is null;
+						return netPref;
+					}
 
 					var folderFRN = Win32Helper.GetFolderFRN(path);
 
@@ -602,6 +629,10 @@ namespace Files.App.Helpers
 
 					return preferences;
 				}, App.Logger);
+
+				if (_pathPreferencesCache.Count >= 2048)
+					_pathPreferencesCache.Clear();
+				_pathPreferencesCache[path] = preferencesItem;
 
 				isDefaultLayout = usesDefaultLayout;
 				return preferencesItem ?? GetDefaultLayoutPreferences(path);
@@ -681,10 +712,12 @@ namespace Files.App.Helpers
 					new LayoutPreferencesItem().Equals(preferencesItem))
 				{
 					// Do not create setting if it's default
+					_pathPreferencesCache[path] = null;
 					return;
 				}
 
 				dbInstance.SetPreferences(path, frn, preferencesItem);
+				_pathPreferencesCache[path] = preferencesItem;
 			});
 		}
 

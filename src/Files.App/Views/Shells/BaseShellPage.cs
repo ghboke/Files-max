@@ -518,21 +518,57 @@ namespace Files.App.Views.Shells
 				if (newWorkingDir is null)
 					throw new InvalidOperationException("The working directory is not available for the path bar.");
 
-				cts = new CancellationTokenSource();
+				cts?.Cancel();
+				var localCts = new CancellationTokenSource();
+				cts = localCts;
 
-				var components = await StorageFileExtensions.GetDirectoryPathComponentsWithDisplayNameAsync(newWorkingDir);
+				// Populate breadcrumb immediately from path segments (0ms, no Shell/SMB round-trips).
+				var immediateComponents = StorageFileExtensions.GetDirectoryPathComponents(newWorkingDir);
+				foreach (var item in immediateComponents)
+				{
+					if (item.Path == "Home")
+						item.Title = Strings.Home.GetLocalizedResource();
+					else if (item.Path == "ReleaseNotes")
+						item.Title = Strings.ReleaseNotes.GetLocalizedResource();
+					else if (item.Path == "Settings")
+						item.Title = Strings.Settings.GetLocalizedResource();
 
-				// Cancel if overrided by single item
-				if (cts.IsCancellationRequested)
-					return;
+					item.ChevronToolTip = string.Format(Strings.BreadcrumbBarChevronButtonToolTip.GetLocalizedResource(), item.Title);
+				}
 
-				// Guard against a rare race where a native CollectionChanged subscriber (e.g. the
-				// bound BreadcrumbBar) is in a torn-down state during navigation and throws NRE.
 				try
 				{
 					ToolbarViewModel.PathComponents.Clear();
-					foreach (var component in components)
+					foreach (var component in immediateComponents)
 						ToolbarViewModel.PathComponents.Add(component);
+				}
+				catch (NullReferenceException)
+				{
+				}
+
+				// Skip per-segment StorageFolder display-name probes on network paths and virtual pages.
+				if (DriveHelpers.IsNetworkPath(newWorkingDir) ||
+					newWorkingDir is "Home" or "ReleaseNotes" or "Settings")
+					return;
+
+				// Resolve localized display names asynchronously without blocking navigation.
+				var resolvedComponents = await StorageFileExtensions.GetDirectoryPathComponentsWithDisplayNameAsync(newWorkingDir);
+				if (localCts.IsCancellationRequested)
+					return;
+
+				try
+				{
+					if (ToolbarViewModel.PathComponents.Count == resolvedComponents.Count)
+					{
+						for (int i = 0; i < resolvedComponents.Count; i++)
+						{
+							if (ToolbarViewModel.PathComponents[i].Title != resolvedComponents[i].Title)
+							{
+								ToolbarViewModel.PathComponents[i].Title = resolvedComponents[i].Title;
+								ToolbarViewModel.PathComponents[i].ChevronToolTip = resolvedComponents[i].ChevronToolTip;
+							}
+						}
+					}
 				}
 				catch (NullReferenceException)
 				{

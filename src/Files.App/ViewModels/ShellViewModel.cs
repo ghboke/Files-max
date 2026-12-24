@@ -1033,9 +1033,31 @@ namespace Files.App.ViewModels
 
 		private bool IsLoadingCancelled { get; set; }
 
-		public void CancelLoadAndClearFiles()
+		private CancellationTokenSource? deferredClearCTS;
+		private volatile bool pendingDirectoryReset;
+
+		private void CancelDeferredClear()
 		{
-			Debug.WriteLine("CancelLoadAndClearFiles");
+			var cts = Interlocked.Exchange(ref deferredClearCTS, null);
+			if (cts is not null)
+			{
+				try
+				{
+					cts.Cancel();
+					cts.Dispose();
+				}
+				catch (ObjectDisposedException)
+				{
+				}
+			}
+		}
+
+		public void CancelLoadAndClearFiles() => CancelLoad(clearFiles: true);
+
+		public void CancelLoad(bool clearFiles = true)
+		{
+			Debug.WriteLine($"CancelLoad(clearFiles={clearFiles})");
+			CancelDeferredClear();
 			CloseWatcher();
 			CancelNetworkAvailabilityUpdate();
 			IsNetworkDiscoveryInfoBarOpen = false;
@@ -1061,8 +1083,16 @@ namespace Files.App.ViewModels
 			if (filesAndFolders.Count >= 100)
 				AppMemoryHelper.RequestTrim();
 			filesAndFolders.Clear();
-			FilesAndFolders.Clear();
-			FoldersCount = 0;
+			if (clearFiles)
+			{
+				pendingDirectoryReset = false;
+				FilesAndFolders.Clear();
+				FoldersCount = 0;
+			}
+			else
+			{
+				pendingDirectoryReset = true;
+			}
 			CancelSearch();
 		}
 
@@ -1271,11 +1301,25 @@ namespace Files.App.ViewModels
 							if (addFilesCTS.IsCancellationRequested || FilesAndFoldersFilter != filter)
 								return;
 
+							CancelDeferredClear();
+							var forceBulkSwap = pendingDirectoryReset;
+							pendingDirectoryReset = false;
+
+							// Pre-assign cached Win11 Fluent SVG icons to the first visible window on the UI thread
+							// so frame 0 renders immediately with icons instead of blank icon slots.
+							var prewarmCount = Math.Min(displayedFilesAndFolders.Count, 64);
+							for (int i = 0; i < prewarmCount; i++)
+							{
+								var item = displayedFilesAndFolders[i];
+								if (item.FileImage is null)
+									item.FileImage = GenericFileIconProvider.GetOrCreateIcon(item.IsFolder, item.FileExtension, item.IsShortcut);
+							}
+
 							pendingSearchResults.Clear();
 
 							FoldersCount = displayedFoldersCount;
 
-							if (folderSettings.DirectoryGroupOption != GroupOption.None || !TryApplyAddedAndRemovedItems(displayedFilesAndFolders))
+							if (forceBulkSwap || folderSettings.DirectoryGroupOption != GroupOption.None || !TryApplyAddedAndRemovedItems(displayedFilesAndFolders))
 							{
 								FilesAndFolders.BeginBulkOperation();
 								try
@@ -1666,12 +1710,12 @@ namespace Files.App.ViewModels
 						false,
 						IconOptions.ReturnThumbnailOnly | IconOptions.ReturnOnlyIfCached);
 
-					if (cached is not null && item.FileImage is null)
+					if (cached is not null && item.FileImage is null or Microsoft.UI.Xaml.Media.Imaging.SvgImageSource)
 					{
 						await dispatcherQueue.EnqueueOrInvokeAsync(async () =>
 						{
 							var image = await cached.ToBitmapAsync();
-							if (image is not null && item.FileImage is null)
+							if (image is not null && item.FileImage is null or Microsoft.UI.Xaml.Media.Imaging.SvgImageSource)
 								item.FileImage = image;
 						});
 
@@ -1680,17 +1724,17 @@ namespace Files.App.ViewModels
 				}
 			}
 
-			if (item.PreloadedIconData is not null && item.FileImage is null)
+			if (item.PreloadedIconData is not null && item.FileImage is null or Microsoft.UI.Xaml.Media.Imaging.SvgImageSource)
 			{
 				// Fetched at the current layout's size and scale so the placeholder is pixel-identical to the final icon
 				var iconSize = GetPreloadIconSize();
 				await dispatcherQueue.EnqueueOrInvokeAsync(async () =>
 				{
-					if (item.FileImage is not null)
+					if (item.FileImage is not (null or Microsoft.UI.Xaml.Media.Imaging.SvgImageSource))
 						return;
 
 					var image = await iconCacheService.GetIconImageAsync(item.ItemPath, item.FileExtension, item.IsFolder, iconSize);
-					if (image is not null && item.FileImage is null)
+					if (image is not null && item.FileImage is null or Microsoft.UI.Xaml.Media.Imaging.SvgImageSource)
 						item.FileImage = image;
 				});
 			}
@@ -2630,10 +2674,13 @@ namespace Files.App.ViewModels
 			StopWatchingForLocationRestoration();
 			ItemLoadStatusChanged?.Invoke(this, new ItemLoadStatusChangedEventArgs() { Status = ItemLoadStatusChangedEventArgs.ItemLoadStatus.Starting });
 
-			CancelLoadAndClearFiles();
+			CancelLoad(clearFiles: false);
 
 			if (string.IsNullOrEmpty(path))
+			{
+				CancelLoadAndClearFiles();
 				return;
+			}
 
 			try
 			{
@@ -2658,6 +2705,31 @@ namespace Files.App.ViewModels
 				filesAndFolders.Clear();
 				desktopIniUpdateTask = null;
 
+				// Defer clearing the visible list by 80ms: fast local folders swap atomically with zero blank flash,
+				// while slow network shares still clear promptly instead of showing stale items from the previous folder.
+				CancelDeferredClear();
+				var clearCts = new CancellationTokenSource();
+				deferredClearCTS = clearCts;
+				_ = Task.Run(async () =>
+				{
+					try
+					{
+						await Task.Delay(80, clearCts.Token);
+						await dispatcherQueue.EnqueueOrInvokeAsync(() =>
+						{
+							if (clearCts.IsCancellationRequested || !pendingDirectoryReset || isDisposed)
+								return;
+
+							pendingDirectoryReset = false;
+							FilesAndFolders.Clear();
+							FoldersCount = 0;
+						});
+					}
+					catch (OperationCanceledException)
+					{
+					}
+				});
+
 				ItemLoadStatusChanged?.Invoke(this, new ItemLoadStatusChangedEventArgs() { Status = ItemLoadStatusChangedEventArgs.ItemLoadStatus.InProgress });
 
 				if (path.ToLowerInvariant().EndsWith(ShellLibraryItem.EXTENSION, StringComparison.Ordinal))
@@ -2676,6 +2748,15 @@ namespace Files.App.ViewModels
 
 				ItemLoadStatusChanged?.Invoke(this, new ItemLoadStatusChangedEventArgs() { Status = ItemLoadStatusChangedEventArgs.ItemLoadStatus.Complete, PreviousDirectory = previousDir, Path = path });
 				IsLoadingItems = false;
+
+				CancelDeferredClear();
+				if (pendingDirectoryReset)
+				{
+					pendingDirectoryReset = false;
+					FilesAndFolders.Clear();
+					FoldersCount = 0;
+					UpdateEmptyTextType();
+				}
 
 				if (Interlocked.Exchange(ref desktopIniUpdateTask, null) is Task task)
 					await task;

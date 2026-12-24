@@ -970,7 +970,10 @@ namespace Files.App.Views.Layouts
 			if (parameter is not null && !parameter.IsLayoutSwitch)
 			{
 				var shellViewModel = ParentShellPageInstance.GetRequiredShellViewModel();
-				shellViewModel.CancelLoadAndClearFiles();
+				if (e.SourcePageType == typeof(DetailsLayoutPage) || e.SourcePageType == typeof(GridLayoutPage))
+					shellViewModel.CancelLoad(clearFiles: false);
+				else
+					shellViewModel.CancelLoadAndClearFiles();
 			}
 		}
 
@@ -1445,13 +1448,16 @@ namespace Files.App.Views.Layouts
 				UpdateItemToolTip(container, listedItem.ItemTooltipText);
 				InitializeDrag(container, listedItem);
 
-				if (listedItem.FileImage is null &&
-					(listedItem.PreloadedIconData is not null || (listedItem.ItemPath is not null && DriveHelpers.IsNetworkPath(listedItem.ItemPath))))
-					EnqueueItemLoad(container, listedItem, shellViewModel => shellViewModel.ApplyCachedThumbnailOrPreloadedIconAsync(listedItem));
+				if (listedItem.FileImage is null)
+					listedItem.FileImage = GenericFileIconProvider.GetOrCreateIcon(listedItem.IsFolder, listedItem.FileExtension, listedItem.IsShortcut);
+
+				if (listedItem.PreloadedIconData is not null &&
+					listedItem.FileImage is null or Microsoft.UI.Xaml.Media.Imaging.SvgImageSource)
+					EnqueueItemLoad(container, listedItem, shellViewModel => shellViewModel.ApplyCachedThumbnailOrPreloadedIconAsync(listedItem), Microsoft.UI.Dispatching.DispatcherQueuePriority.Normal);
 
 				if (!listedItem.ItemPropertiesInitialized)
 				{
-					uint callbackPhase = 3;
+					uint callbackPhase = 1;
 					args.RegisterUpdateCallback(callbackPhase, (s, c) => EnqueueItemLoad(container, listedItem, shellViewModel =>
 					{
 						// Rows realized mid-scroll are mostly flung past before the gesture ends; the settle pass loads the ones still visible
@@ -1459,18 +1465,18 @@ namespace Files.App.Views.Layouts
 							return Task.CompletedTask;
 
 						return LoadItemExtendedPropertiesAsync(listedItem, shellViewModel);
-					}));
+					}, Microsoft.UI.Dispatching.DispatcherQueuePriority.Normal));
 				}
 			}
 		}
 
-		private void EnqueueItemLoad(SelectorItem container, ListedItem item, Func<ShellViewModel, Task> load)
+		private void EnqueueItemLoad(SelectorItem container, ListedItem item, Func<ShellViewModel, Task> load, Microsoft.UI.Dispatching.DispatcherQueuePriority priority = Microsoft.UI.Dispatching.DispatcherQueuePriority.Low)
 		{
 			if (ParentShellPageInstance?.ShellViewModel is not { } shellViewModel)
 				return;
 
 			// Always enqueue: loaders can pump COM messages and must run after container realization returns.
-			DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+			DispatcherQueue.TryEnqueue(priority, () =>
 			{
 				_ = SafetyExtensions.IgnoreExceptions(async () =>
 				{
