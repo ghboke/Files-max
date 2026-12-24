@@ -17,6 +17,99 @@ namespace Files.App.Helpers
 	internal static class GenericFileIconProvider
 	{
 		private static readonly Dictionary<string, SvgImageSource> _svgCache = new(StringComparer.Ordinal);
+		private static bool _warmedUp;
+
+		private static readonly HashSet<string> _perFileIconExtensions = new(StringComparer.OrdinalIgnoreCase)
+		{
+			".exe", ".msi", ".msix", ".appx", ".appxbundle", ".msixbundle", ".com", ".scr", ".cpl",
+			".lnk", ".url", ".website",
+			".ico", ".cur", ".ani",
+		};
+
+		private static readonly HashSet<string> _thumbnailCategories = new(StringComparer.Ordinal)
+		{
+			"image", "video", "design", "pdf",
+		};
+
+		private static readonly HashSet<string> _specialFolderPaths = BuildSpecialFolderPaths();
+
+		private static HashSet<string> BuildSpecialFolderPaths()
+		{
+			var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+			void AddPath(string? p)
+			{
+				if (!string.IsNullOrWhiteSpace(p))
+					set.Add(p.TrimEnd('\\', '/'));
+			}
+
+			AddPath(Constants.UserEnvironmentPaths.DesktopPath);
+			AddPath(Constants.UserEnvironmentPaths.DownloadsPath);
+			AddPath(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments));
+			AddPath(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures));
+			AddPath(Environment.GetFolderPath(Environment.SpecialFolder.MyMusic));
+			AddPath(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos));
+			AddPath(Constants.UserEnvironmentPaths.RecycleBinPath);
+			AddPath(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
+			return set;
+		}
+
+		/// <summary>
+		/// Returns true when the item should directly use our built-in Win11 Fluent SVG icon without
+		/// calling Windows Shell COM (IShellItemImageFactory / SHGetFileInfo).
+		/// Keeps real Shell icons for executables, shortcuts, .ico/.cur, special/custom folders (ReadOnly/System),
+		/// and keeps real thumbnails for images/videos/PDFs/design files in large-icon views.
+		/// </summary>
+		public static bool ShouldUseGenericIconDirectly(ListedItem item, bool returnIconOnly)
+		{
+			if (item.IsShortcut)
+				return false;
+
+			if (item.IsFolder)
+			{
+				if (item.HasCustomFolderIconHint)
+					return false;
+
+				var path = item.ItemPath;
+				if (!string.IsNullOrEmpty(path))
+				{
+					var trimmed = path.TrimEnd('\\', '/');
+					// Keep real icons for drive roots (e.g. "C:") and known special user folders
+					if (trimmed.Length <= 2 || _specialFolderPaths.Contains(trimmed))
+						return false;
+				}
+
+				return true;
+			}
+
+			var ext = item.FileExtension;
+			if (!string.IsNullOrEmpty(ext) && _perFileIconExtensions.Contains(ext))
+				return false;
+
+			if (!returnIconOnly && _thumbnailCategories.Contains(GetCategory(false, ext, false)))
+				return false;
+
+			return true;
+		}
+
+		private static readonly string[] _allCategories =
+		[
+			"folder", "shortcut", "exe", "script", "dll", "archive", "iso",
+			"image", "design", "video", "audio", "pdf", "word", "sheet", "ppt",
+			"markdown", "text", "config", "code", "web", "db", "font", "ebook", "file"
+		];
+
+		/// <summary>
+		/// Pre-decodes all 24 SVG icons on the UI thread so every category renders with zero delay.
+		/// </summary>
+		public static void WarmupAllIcons()
+		{
+			if (_warmedUp)
+				return;
+
+			_warmedUp = true;
+			foreach (var cat in _allCategories)
+				GetOrCreateCategoryIcon(cat);
+		}
 
 		private static readonly Dictionary<string, string> _extensionToCategory = new(StringComparer.OrdinalIgnoreCase)
 		{
@@ -106,7 +199,14 @@ namespace Files.App.Helpers
 		/// </summary>
 		public static ImageSource GetOrCreateIcon(bool isFolder, string? extension, bool isShortcut)
 		{
-			var category = GetCategory(isFolder, extension, isShortcut);
+			if (!_warmedUp)
+				WarmupAllIcons();
+
+			return GetOrCreateCategoryIcon(GetCategory(isFolder, extension, isShortcut));
+		}
+
+		private static ImageSource GetOrCreateCategoryIcon(string category)
+		{
 			if (_svgCache.TryGetValue(category, out var existing))
 				return existing;
 

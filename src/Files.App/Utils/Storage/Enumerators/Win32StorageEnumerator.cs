@@ -375,7 +375,9 @@ namespace Files.App.Utils.Storage
 				}
 			}
 
-			bool isHidden = (((FileAttributes)findData.dwFileAttributes & FileAttributes.Hidden) == FileAttributes.Hidden);
+			var folderAttrs = (FileAttributes)findData.dwFileAttributes;
+			bool isHidden = (folderAttrs & FileAttributes.Hidden) == FileAttributes.Hidden;
+			bool hasCustomIconHint = (folderAttrs & (FileAttributes.ReadOnly | FileAttributes.System)) != 0;
 			double opacity = 1;
 
 			if (isHidden)
@@ -392,6 +394,7 @@ namespace Files.App.Utils.Storage
 					ItemType = folderTypeTextLocalized,
 					FileImage = null,
 					IsHiddenItem = isHidden,
+					HasCustomFolderIconHint = hasCustomIconHint,
 					Opacity = opacity,
 					LoadFileIcon = false,
 					ItemPath = itemPath,
@@ -410,6 +413,7 @@ namespace Files.App.Utils.Storage
 					ItemType = folderTypeTextLocalized,
 					FileImage = null,
 					IsHiddenItem = isHidden,
+					HasCustomFolderIconHint = hasCustomIconHint,
 					Opacity = opacity,
 					LoadFileIcon = false,
 					ItemPath = itemPath,

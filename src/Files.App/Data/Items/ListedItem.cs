@@ -28,7 +28,12 @@ namespace Files.App.Utils
 
 		protected static readonly IDateTimeFormatter dateTimeFormatter = Ioc.Default.GetRequiredService<IDateTimeFormatter>();
 
-		public bool IsHiddenItem { get; set; } = false;
+		public bool IsHiddenItem { get; set; }
+
+		/// <summary>
+		/// True when a folder has ReadOnly or System attributes (Windows only reads desktop.ini custom folder icons for such folders).
+		/// </summary>
+		public bool HasCustomFolderIconHint { get; set; } = false;
 
 		public StorageItemTypes PrimaryItemAttribute { get; set; }
 

@@ -1684,7 +1684,11 @@ namespace Files.App.ViewModels
 		/// </summary>
 		public async Task ApplyCachedThumbnailOrPreloadedIconAsync(ListedItem item)
 		{
-			if (item.ItemPath is not null && DriveHelpers.IsNetworkPath(item.ItemPath))
+			var thumbnailSize = LayoutSizeKindHelper.GetIconSize(folderSettings.LayoutMode);
+			var returnIconOnly = UserSettingsService.FoldersSettingsService.ShowThumbnails == false || thumbnailSize < 48;
+
+			if ((item.ItemPath is not null && DriveHelpers.IsNetworkPath(item.ItemPath)) ||
+				GenericFileIconProvider.ShouldUseGenericIconDirectly(item, returnIconOnly))
 			{
 				if (item.FileImage is null)
 				{
@@ -1701,7 +1705,6 @@ namespace Files.App.ViewModels
 				&& FileExtensionHelpers.IsImageFile(item.FileExtension)
 				&& UserSettingsService.FoldersSettingsService.ShowThumbnails)
 			{
-				var thumbnailSize = LayoutSizeKindHelper.GetIconSize(folderSettings.LayoutMode);
 				if (thumbnailSize >= 48)
 				{
 					var cached = await FileThumbnailHelper.GetIconAsync(
@@ -1784,6 +1787,21 @@ namespace Files.App.ViewModels
 					}
 				}
 
+				return;
+			}
+
+			// Use our built-in Win11 Fluent SVG icons directly for normal folders and standard file types
+			// to eliminate Windows Shell COM extraction latency and icon-swap flicker.
+			if (GenericFileIconProvider.ShouldUseGenericIconDirectly(item, returnIconOnly))
+			{
+				if (item.FileImage is null)
+				{
+					await dispatcherQueue.EnqueueOrInvokeAsync(() =>
+					{
+						if (item.FileImage is null)
+							item.FileImage = GenericFileIconProvider.GetOrCreateIcon(item.IsFolder, item.FileExtension, item.IsShortcut);
+					});
+				}
 				return;
 			}
 
