@@ -148,8 +148,7 @@ namespace Files.App.Utils.Shell
 					Windows.Win32.System.Ole.DROPEFFECT.DROPEFFECT_MOVE |
 					Windows.Win32.System.Ole.DROPEFFECT.DROPEFFECT_LINK;
 				var hr = PInvoke.SHDoDragDrop(HWND.Null, dataObject, null, allowedEffects, out var performedEffect);
-				if (hr.Failed)
-					App.Logger.LogWarning("ElevatedDrag: OleInit=0x{OleHr:X8}, SHDoDragDrop failed with HRESULT 0x{Hr:X8}", (uint)oleHr.Value, (uint)hr.Value);
+				App.Logger.LogInformation("ElevatedDrag: OleInit=0x{OleHr:X8}, SHDoDragDrop=0x{Hr:X8}, Effect={Effect}, Count={Count}", (uint)oleHr.Value, (uint)hr.Value, performedEffect, paths.Count);
 				return (uint)performedEffect;
 			}
 			finally

@@ -472,3 +472,6 @@ ScreenToClient
 IDragSourceHelper2
 SHDRAGIMAGE
 DestroyIcon
+RegisterDragDrop
+IDropTarget
+IDropTargetHelper

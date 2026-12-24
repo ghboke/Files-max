@@ -28,6 +28,8 @@ namespace Files.App
 		private readonly Lock _canWindowToFrontLock = new();
 		private bool _isWindowIconInitialized;
 		private bool _isElevatedDropInitialized;
+		private ElevatedWindowDropTarget? _elevatedDropTarget;
+		internal bool IsNativeDragging { get; set; }
 
 		protected override bool PersistPlacement => true;
 
@@ -470,7 +472,8 @@ namespace Files.App
 					return;
 
 				// WinUI 3's WinRT CoreDragDropManager fails when running elevated (WindowsAppSDK #4433).
-				// Revoke broken WinRT drop targets on the HWND tree and enable native Win32 WM_DROPFILES instead.
+				// Revoke broken WinRT drop targets on the HWND tree and register a native OLE IDropTarget + IDropTargetHelper.
+				Windows.Win32.PInvoke.OleInitialize(null);
 				RevokeDragDropRecursive(mainHwnd);
 
 				const uint WM_DROPFILES = 0x0233;
@@ -480,7 +483,23 @@ namespace Files.App
 				Windows.Win32.PInvoke.ChangeWindowMessageFilterEx(mainHwnd, WM_DROPFILES, Windows.Win32.UI.WindowsAndMessaging.WINDOW_MESSAGE_FILTER_ACTION.MSGFLT_ALLOW, null);
 				Windows.Win32.PInvoke.ChangeWindowMessageFilterEx(mainHwnd, WM_COPYDATA, Windows.Win32.UI.WindowsAndMessaging.WINDOW_MESSAGE_FILTER_ACTION.MSGFLT_ALLOW, null);
 				Windows.Win32.PInvoke.ChangeWindowMessageFilterEx(mainHwnd, WM_COPYGLOBALDATA, Windows.Win32.UI.WindowsAndMessaging.WINDOW_MESSAGE_FILTER_ACTION.MSGFLT_ALLOW, null);
-				Windows.Win32.PInvoke.DragAcceptFiles(mainHwnd, true);
+
+				_elevatedDropTarget = new ElevatedWindowDropTarget(this);
+				var regHr = Windows.Win32.PInvoke.RegisterDragDrop(mainHwnd, _elevatedDropTarget);
+				if (regHr.Failed)
+				{
+					App.Logger.LogWarning("RegisterDragDrop failed (0x{Hr:X8}); falling back to DragAcceptFiles.", (uint)regHr.Value);
+					Windows.Win32.PInvoke.DragAcceptFiles(mainHwnd, true);
+				}
+				else
+				{
+					App.Logger.LogInformation("Elevated OLE IDropTarget registered (hwnd=0x{Hwnd:X}).", (nint)mainHwnd.Value);
+					Closed += (_, _) =>
+					{
+						try { Windows.Win32.PInvoke.RevokeDragDrop(mainHwnd); } catch { }
+						_elevatedDropTarget = null;
+					};
+				}
 			}
 			catch (Exception ex)
 			{
@@ -561,9 +580,15 @@ namespace Files.App
 
 		protected override bool OnWindowMessageReceived(uint message, WPARAM wParam, LPARAM lParam, ref LRESULT result)
 		{
+			const uint WM_SETCURSOR = 0x0020;
 			const uint WM_DROPFILES = 0x0233;
 
-			if ((!CanWindowToFront) && message == Windows.Win32.PInvoke.WM_WINDOWPOSCHANGING)
+			if (IsNativeDragging && message == WM_SETCURSOR)
+			{
+				result = new(1);
+				return true;
+			}
+			else if ((!CanWindowToFront) && message == Windows.Win32.PInvoke.WM_WINDOWPOSCHANGING)
 			{
 				Win32Helper.ForceWindowPosition(lParam.Value);
 				return true;

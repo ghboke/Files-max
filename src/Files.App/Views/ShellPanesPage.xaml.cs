@@ -377,12 +377,53 @@ namespace Files.App.Views
 		}
 
 		/// <inheritdoc/>
-		public async Task HandleExternalFileDropAsync(IReadOnlyList<string> paths, Windows.Foundation.Point clientPointDips, bool forceCopy, bool forceMove)
+		public DataPackageOperation EvaluateExternalFileDrop(IReadOnlyList<string> paths, Windows.Foundation.Point clientPointDips, bool forceCopy, bool forceMove)
 		{
 			if (paths.Count == 0)
-				return;
+				return DataPackageOperation.None;
 
-			IShellPage? targetPane = null;
+			var targetPane = HitTestPaneAtPoint(clientPointDips);
+			if (targetPane is null || targetPane.InstanceViewModel.IsPageTypeSearchResults || targetPane.ShellViewModel is null)
+				return DataPackageOperation.None;
+
+			var workingDirectoryPath = targetPane.ShellViewModel.WorkingDirectory;
+			if (string.IsNullOrWhiteSpace(workingDirectoryPath) ||
+				string.Equals(workingDirectoryPath, "Home", StringComparison.OrdinalIgnoreCase))
+			{
+				return DataPackageOperation.None;
+			}
+
+			var workingDirectory = workingDirectoryPath.TrimPath()!;
+			var normalizedDest = workingDirectory.TrimEnd('\\', '/');
+			var sameDrive = true;
+			var destRoot = System.IO.Path.GetPathRoot(normalizedDest);
+
+			foreach (var rawPath in paths)
+			{
+				if (string.IsNullOrWhiteSpace(rawPath))
+					continue;
+				var normalizedSrc = rawPath.TrimEnd('\\', '/');
+				var srcParent = System.IO.Path.GetDirectoryName(normalizedSrc)?.TrimEnd('\\', '/');
+				if (string.Equals(srcParent, normalizedDest, StringComparison.OrdinalIgnoreCase) ||
+					string.Equals(normalizedSrc, normalizedDest, StringComparison.OrdinalIgnoreCase) ||
+					normalizedDest.StartsWith(normalizedSrc + "\\", StringComparison.OrdinalIgnoreCase))
+				{
+					return DataPackageOperation.None;
+				}
+				if (!string.Equals(System.IO.Path.GetPathRoot(normalizedSrc), destRoot, StringComparison.OrdinalIgnoreCase))
+					sameDrive = false;
+			}
+
+			var isRecycleBin = workingDirectory.StartsWith(Constants.UserEnvironmentPaths.RecycleBinPath, StringComparison.Ordinal);
+			if (forceCopy)
+				return DataPackageOperation.Copy;
+			if (forceMove || isRecycleBin || sameDrive)
+				return DataPackageOperation.Move;
+			return DataPackageOperation.Copy;
+		}
+
+		private IShellPage? HitTestPaneAtPoint(Windows.Foundation.Point clientPointDips)
+		{
 			foreach (var host in _paneHosts)
 			{
 				try
@@ -390,17 +431,22 @@ namespace Files.App.Views
 					var topLeft = host.TransformToVisual(null).TransformPoint(new Windows.Foundation.Point(0, 0));
 					var rect = new Windows.Foundation.Rect(topLeft.X, topLeft.Y, host.ActualWidth, host.ActualHeight);
 					if (rect.Contains(clientPointDips))
-					{
-						targetPane = host.ActiveShellPage;
-						break;
-					}
+						return host.ActiveShellPage;
 				}
 				catch
 				{
 				}
 			}
+			return null;
+		}
 
-			targetPane ??= ActivePaneOrColumn ?? GetPane(0);
+		/// <inheritdoc/>
+		public async Task HandleExternalFileDropAsync(IReadOnlyList<string> paths, Windows.Foundation.Point clientPointDips, bool forceCopy, bool forceMove)
+		{
+			if (paths.Count == 0)
+				return;
+
+			var targetPane = HitTestPaneAtPoint(clientPointDips) ?? ActivePaneOrColumn ?? GetPane(0);
 			if (targetPane is null || targetPane.InstanceViewModel.IsPageTypeSearchResults || targetPane.ShellViewModel is null)
 				return;
 

@@ -99,6 +99,8 @@ namespace Files.App.Data.Contracts
 
 		public bool SelectTabByIndexInActivePane(int index);
 
+		public Windows.ApplicationModel.DataTransfer.DataPackageOperation EvaluateExternalFileDrop(IReadOnlyList<string> paths, Windows.Foundation.Point clientPointDips, bool forceCopy, bool forceMove);
+
 		public Task HandleExternalFileDropAsync(IReadOnlyList<string> paths, Windows.Foundation.Point clientPointDips, bool forceCopy, bool forceMove);
 	}
 }

@@ -1863,6 +1863,7 @@ namespace Files.App.Views.Layouts
 				return;
 
 			itemDragging = true;
+			MainWindow.Instance.IsNativeDragging = true;
 			MainWindow.Instance.SetCanWindowToFront(false);
 			try
 			{
@@ -1877,6 +1878,7 @@ namespace Files.App.Views.Layouts
 			}
 			finally
 			{
+				MainWindow.Instance.IsNativeDragging = false;
 				itemDragging = false;
 				MainWindow.Instance.SetCanWindowToFront(true);
 			}
