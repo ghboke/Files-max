@@ -508,6 +508,28 @@ namespace Files.App.Views.Shells
 
 		private volatile CancellationTokenSource? cts;
 
+		private readonly Dictionary<string, double> _savedScrollPositions = new(StringComparer.OrdinalIgnoreCase);
+
+		internal void SaveScrollPosition(string? path, double verticalOffset)
+		{
+			if (string.IsNullOrWhiteSpace(path))
+				return;
+
+			var normalized = path.TrimEnd('\\', '/');
+			if (_savedScrollPositions.Count >= 256)
+				_savedScrollPositions.Clear();
+			_savedScrollPositions[normalized] = verticalOffset;
+		}
+
+		internal bool TryGetSavedScrollPosition(string? path, out double verticalOffset)
+		{
+			verticalOffset = 0;
+			if (string.IsNullOrWhiteSpace(path))
+				return false;
+
+			return _savedScrollPositions.TryGetValue(path.TrimEnd('\\', '/'), out verticalOffset);
+		}
+
 		// Ensure that the path bar gets updated for user interaction
 		// whenever the path changes.We will get the individual directories from
 		// the updated, most-current path and add them to the UI.
@@ -781,12 +803,19 @@ namespace Files.App.Views.Shells
 				case ItemLoadStatusChangedEventArgs.ItemLoadStatus.Complete:
 					SetLoadingIndicatorForTabs(false);
 
+					var path = e.Path;
+					var restoredScroll = false;
 					if (ContentPage is not null)
-						ContentPage.ItemManipulationModel.ScrollToTop();
+					{
+						if (TryGetSavedScrollPosition(path, out var savedOffset))
+							restoredScroll = ContentPage.TryRestoreScrollPosition(savedOffset);
+
+						if (!restoredScroll)
+							ContentPage.ItemManipulationModel.ScrollToTop();
+					}
 
 					ToolbarViewModel.CanRefresh = true;
 					// Select previous directory
-					var path = e.Path;
 					if (path is not null &&
 						!string.IsNullOrWhiteSpace(e.PreviousDirectory) &&
 						e.PreviousDirectory.Contains(
@@ -827,7 +856,8 @@ namespace Files.App.Views.Shells
 						if (itemToSelect is not null && ContentPage is not null && userSettingsService.FoldersSettingsService.ScrollToPreviousFolderWhenNavigatingUp)
 						{
 							ContentPage.ItemManipulationModel.SetSelectedItem(itemToSelect);
-							ContentPage.ItemManipulationModel.ScrollIntoView(itemToSelect);
+							if (!restoredScroll)
+								ContentPage.ItemManipulationModel.ScrollIntoView(itemToSelect);
 						}
 					}
 					break;

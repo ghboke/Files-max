@@ -505,6 +505,8 @@ namespace Files.App.Views.Layouts
 			}
 		}
 
+		public virtual bool TryRestoreScrollPosition(double verticalOffset) => false;
+
 		protected void NotifyPropertyChanged([CallerMemberName] string propertyName = "")
 		{
 			PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));

@@ -184,6 +184,29 @@ namespace Files.App.Views.Layouts
 			container.StartBringIntoView(new() { VerticalAlignmentRatio = 0, AnimationDesired = false });
 		}
 
+		public override bool TryRestoreScrollPosition(double verticalOffset)
+		{
+			if (ContentScroller is not { } scroller)
+				return false;
+
+			FileList.UpdateLayout();
+			var targetOffset = Math.Min(verticalOffset, scroller.ScrollableHeight);
+			scroller.ChangeView(null, targetOffset, null, true);
+
+			// Re-verify once after layout settles in case ScrollableHeight grew asynchronously after Reset
+			DispatcherQueue.TryEnqueue(() =>
+			{
+				if (ContentScroller is { } s)
+				{
+					var clamped = Math.Min(verticalOffset, s.ScrollableHeight);
+					if (Math.Abs(s.VerticalOffset - clamped) > 1.0)
+						s.ChangeView(null, clamped, null, true);
+				}
+			});
+
+			return true;
+		}
+
 		protected override void ItemManipulationModel_ScrollToTopInvoked(object? sender, EventArgs e)
 		{
 			ContentScroller?.ChangeView(null, 0, null, true);
@@ -273,6 +296,13 @@ namespace Files.App.Views.Layouts
 
 		protected override void OnNavigatingFrom(NavigatingCancelEventArgs e)
 		{
+			if (ParentShellPageInstance is BaseShellPage shellPage &&
+				ContentScroller is { } scroller &&
+				shellPage.ShellViewModel?.WorkingDirectory is { } currentDir)
+			{
+				shellPage.SaveScrollPosition(currentDir, scroller.VerticalOffset);
+			}
+
 			base.OnNavigatingFrom(e);
 			var folderSettings = FolderSettings
 				?? throw new InvalidOperationException("The details layout does not have folder settings.");
