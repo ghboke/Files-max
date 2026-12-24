@@ -321,6 +321,7 @@
 					CornerRadius="0"
 					IsTabStop="False"
 					Loaded="TitleBarMenuButton_Loaded"
+					PointerEntered="TitleBarMenuButton_PointerEntered"
 					ToolTipService.Placement="Bottom"
 					ToolTipService.ToolTip="菜单">
 					<Button.Resources>
@@ -332,7 +333,11 @@
 						<SolidColorBrush x:Key="ButtonForegroundPointerOver" Color="{ThemeResource SystemBaseHighColor}" />
 						<SolidColorBrush x:Key="ButtonForegroundPressed" Color="{ThemeResource SystemBaseHighColor}" />
 					</Button.Resources>
-					<FontIcon FontSize="12" Glyph="&#xE700;" />
+					<FontIcon
+						Margin="0,0,0,3"
+						VerticalAlignment="Center"
+						FontSize="12"
+						Glyph="&#xE700;" />
 					<Button.Flyout>
 						<MenuFlyout
 							x:Name="TitleBarMenuFlyout"

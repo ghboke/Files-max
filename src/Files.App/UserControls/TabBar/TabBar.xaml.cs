@@ -478,7 +478,40 @@ namespace Files.App.UserControls.TabBar
 				if (themeService is not null)
 					themeService.AppThemeModeChanged += (_, _) => SyncTitleBarMenuButtonColors();
 				ActualThemeChanged += (_, _) => SyncTitleBarMenuButtonColors();
+
+				if (MainWindow.Instance.AppWindow is { } appWindow)
+				{
+					appWindow.Changed += (_, args) =>
+					{
+						if (args.DidSizeChange || args.DidPresenterChange)
+							UpdateTitleBarInsets();
+					};
+				}
 			}
+		}
+
+		private void TitleBarMenuButton_PointerEntered(object sender, PointerRoutedEventArgs e)
+		{
+			ClearNativeCaptionButtonHover();
+		}
+
+		private static void ClearNativeCaptionButtonHover()
+		{
+			const uint WM_NCMOUSELEAVE = 0x02A2;
+			const uint WM_MOUSELEAVE = 0x02A3;
+
+			var mainHwnd = new Windows.Win32.Foundation.HWND(MainWindow.Instance.WindowHandle);
+			if (mainHwnd.IsNull)
+				return;
+
+			var titleBarHwnd = PInvoke.FindWindowEx(mainHwnd, Windows.Win32.Foundation.HWND.Null, "InputNonClientPointerSource", null);
+			if (!titleBarHwnd.IsNull)
+			{
+				PInvoke.PostMessage(titleBarHwnd, WM_NCMOUSELEAVE, default, default);
+				PInvoke.PostMessage(titleBarHwnd, WM_MOUSELEAVE, default, default);
+			}
+
+			PInvoke.PostMessage(mainHwnd, WM_NCMOUSELEAVE, default, default);
 		}
 
 		private void SyncTitleBarMenuButtonColors()

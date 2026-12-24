@@ -99,17 +99,23 @@ namespace Files.App.Helpers
 
 		private static RectInt32 GetScaledRect(this UIElement uiElement, RectInt32? r = null)
 		{
+			var scaleFactor = uiElement.XamlRoot.RasterizationScale;
 			if (r is { } rect)
 			{
-				var scaleFactor = uiElement.XamlRoot.RasterizationScale;
-				return new((int)(rect.X * scaleFactor), (int)(rect.Y * scaleFactor), (int)(rect.Width * scaleFactor),
-					(int)(rect.Height * scaleFactor));
+				return new(
+					(int)Math.Round(rect.X * scaleFactor),
+					(int)Math.Round(rect.Y * scaleFactor),
+					(int)Math.Round(rect.Width * scaleFactor),
+					(int)Math.Round(rect.Height * scaleFactor));
 			}
 			else
 			{
 				var pos = uiElement.TransformToVisual(null).TransformPoint(new(0, 0));
-				rect = new RectInt32((int)pos.X, (int)pos.Y, (int)uiElement.ActualSize.X, (int)uiElement.ActualSize.Y);
-				return GetScaledRect(uiElement, rect);
+				var left = (int)Math.Floor(pos.X * scaleFactor);
+				var top = (int)Math.Floor(pos.Y * scaleFactor);
+				var right = (int)Math.Floor((pos.X + uiElement.ActualSize.X) * scaleFactor);
+				var bottom = (int)Math.Ceiling((pos.Y + uiElement.ActualSize.Y) * scaleFactor);
+				return new(left, top, Math.Max(0, right - left), Math.Max(0, bottom - top));
 			}
 		}
 	}
