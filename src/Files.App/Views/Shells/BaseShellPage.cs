@@ -508,11 +508,9 @@ namespace Files.App.Views.Shells
 
 		private volatile CancellationTokenSource? cts;
 
-		internal readonly record struct SavedScrollAnchor(string? AnchorItemPath, double AnchorViewportY, double FallbackOffset);
+		private readonly Dictionary<string, double> _savedScrollPositions = new(StringComparer.OrdinalIgnoreCase);
 
-		private readonly Dictionary<string, SavedScrollAnchor> _savedScrollPositions = new(StringComparer.OrdinalIgnoreCase);
-
-		internal void SaveScrollPosition(string? path, string? anchorItemPath, double anchorViewportY, double fallbackOffset)
+		internal void SaveScrollPosition(string? path, double verticalOffset)
 		{
 			if (string.IsNullOrWhiteSpace(path))
 				return;
@@ -520,19 +518,16 @@ namespace Files.App.Views.Shells
 			var normalized = path.TrimEnd('\\', '/');
 			if (_savedScrollPositions.Count >= 256)
 				_savedScrollPositions.Clear();
-			_savedScrollPositions[normalized] = new SavedScrollAnchor(anchorItemPath, anchorViewportY, fallbackOffset);
-			ShellViewModel.LogPerf($"[ScrollSave] anchor={anchorItemPath} vpY={anchorViewportY:F1} offset={fallbackOffset:F1} | path={normalized}");
+			_savedScrollPositions[normalized] = verticalOffset;
 		}
 
-		internal bool TryGetSavedScrollPosition(string? path, out SavedScrollAnchor anchor)
+		internal bool TryGetSavedScrollPosition(string? path, out double verticalOffset)
 		{
-			anchor = default;
+			verticalOffset = 0;
 			if (string.IsNullOrWhiteSpace(path))
 				return false;
 
-			var found = _savedScrollPositions.TryGetValue(path.TrimEnd('\\', '/'), out anchor);
-			ShellViewModel.LogPerf($"[ScrollLookup] found={found} anchor={anchor.AnchorItemPath} vpY={anchor.AnchorViewportY:F1} offset={anchor.FallbackOffset:F1} | path={path}");
-			return found;
+			return _savedScrollPositions.TryGetValue(path.TrimEnd('\\', '/'), out verticalOffset);
 		}
 
 		// Ensure that the path bar gets updated for user interaction
@@ -708,7 +703,7 @@ namespace Files.App.Views.Shells
 			{
 				var shellViewModel = this.GetRequiredShellViewModel();
 				ToolbarViewModel.CanRefresh = false;
-				shellViewModel.RefreshItems(null);
+				shellViewModel.RefreshItems(null, null, forceRefresh: true);
 			}
 			else if (ItemDisplay.Content is HomePage homePage)
 			{
@@ -812,8 +807,8 @@ namespace Files.App.Views.Shells
 					var restoredScroll = false;
 					if (ContentPage is not null)
 					{
-						if (TryGetSavedScrollPosition(path, out var savedAnchor))
-							restoredScroll = ContentPage.TryRestoreScrollPosition(savedAnchor.AnchorItemPath, savedAnchor.AnchorViewportY, savedAnchor.FallbackOffset);
+						if (TryGetSavedScrollPosition(path, out var savedOffset))
+							restoredScroll = ContentPage.TryRestoreScrollPosition(savedOffset);
 
 						if (!restoredScroll)
 							ContentPage.ItemManipulationModel.ScrollToTop();

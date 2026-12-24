@@ -1035,6 +1035,89 @@ namespace Files.App.ViewModels
 
 		private CancellationTokenSource? deferredClearCTS;
 		private volatile bool pendingDirectoryReset;
+		private readonly DirectorySnapshotCache _snapshotCache = new();
+
+		public void InvalidateDirectorySnapshot(string? path = null)
+		{
+			if (string.IsNullOrEmpty(path))
+				_snapshotCache.Clear();
+			else
+				_snapshotCache.Invalidate(path);
+		}
+
+		private DirectorySnapshotOptions GetCurrentSnapshotOptions() => new(
+			folderSettings.DirectorySortOption,
+			folderSettings.DirectorySortPropertyId,
+			folderSettings.DirectorySortDirection,
+			folderSettings.SortDirectoriesAlongsideFiles,
+			folderSettings.SortFilesFirst,
+			folderSettings.DirectoryGroupOption,
+			UserSettingsService.FoldersSettingsService.ShowHiddenItems,
+			UserSettingsService.FoldersSettingsService.ShowProtectedSystemFiles,
+			UserSettingsService.FoldersSettingsService.ShowDotFiles,
+			Ioc.Default.GetRequiredService<IDevToolsSettingsService>().ShowGitIntegration);
+
+		private bool CanUseSnapshotCache(string? path)
+			=> !string.IsNullOrEmpty(path)
+				&& !path.EndsWith(ShellLibraryItem.EXTENSION, StringComparison.OrdinalIgnoreCase)
+				&& !path.StartsWith(Constants.UserEnvironmentPaths.RecycleBinPath, StringComparison.Ordinal)
+				&& !FtpHelpers.IsFtpPath(path)
+				&& !ZipStorageFolder.IsZipPath(path)
+				&& !path.StartsWith(@"\\?\", StringComparison.Ordinal)
+				&& !path.StartsWith(@"\\SHELL\", StringComparison.Ordinal)
+				&& !UserSettingsService.FoldersSettingsService.AreAlternateStreamsVisible;
+
+		private void StartBackgroundSnapshotRevalidation(string path, DirectorySnapshot snapshot, CancellationToken cancellationToken)
+		{
+			var showHidden = snapshot.Options.ShowHiddenItems;
+			var showProtected = snapshot.Options.ShowProtectedSystemFiles;
+			var showDot = snapshot.Options.ShowDotFiles;
+			var isNet = snapshot.IsNetworkPath;
+			var expectedFp = snapshot.Fingerprint;
+
+			_ = Task.Run(() =>
+			{
+				if (cancellationToken.IsCancellationRequested || isDisposed)
+					return;
+
+				if (!HasNoWatcher && !cancellationToken.IsCancellationRequested)
+					WatchForDirectoryChanges(path, CloudDriveSyncStatus.NotSynced);
+
+				if (!DirectorySnapshotCache.TryComputeDiskFingerprint(
+					path,
+					isNet,
+					showHidden,
+					showProtected,
+					showDot,
+					cancellationToken,
+					out var diskFp))
+				{
+					return;
+				}
+
+				if (cancellationToken.IsCancellationRequested || isDisposed)
+					return;
+
+				if (!diskFp.Equals(expectedFp))
+				{
+					LogPerf($"[SnapshotSWR] changed count={expectedFp.Count}->{diskFp.Count} | path={path}");
+					_snapshotCache.Invalidate(path);
+					_ = dispatcherQueue.EnqueueOrInvokeAsync(() =>
+					{
+						if (!cancellationToken.IsCancellationRequested &&
+							!isDisposed &&
+							string.Equals(WorkingDirectory, path, StringComparison.OrdinalIgnoreCase))
+						{
+							RefreshItems(null, null, forceRefresh: true);
+						}
+					}, Microsoft.UI.Dispatching.DispatcherQueuePriority.Low);
+				}
+				else
+				{
+					LogPerf($"[SnapshotSWR] unchanged count={diskFp.Count} | path={path}");
+				}
+			}, cancellationToken);
+		}
 
 		private void CancelDeferredClear()
 		{
@@ -2676,12 +2759,15 @@ namespace Files.App.ViewModels
 			return groupImage;
 		}
 
-		public void RefreshItems(string? previousDir, Action? postLoadCallback = null)
+		public void RefreshItems(string? previousDir, Action? postLoadCallback = null, bool forceRefresh = false)
 		{
-			_ = RapidAddItemsToCollectionAsync(WorkingDirectory, previousDir, postLoadCallback);
+			if (forceRefresh)
+				_snapshotCache.Invalidate(WorkingDirectory);
+
+			_ = RapidAddItemsToCollectionAsync(WorkingDirectory, previousDir, postLoadCallback, forceRefresh);
 		}
 
-		private async Task RapidAddItemsToCollectionAsync(string? path, string? previousDir, Action? postLoadCallback)
+		private async Task RapidAddItemsToCollectionAsync(string? path, string? previousDir, Action? postLoadCallback, bool forceRefresh = false)
 		{
 			if (isDisposed)
 				return;
@@ -2723,63 +2809,110 @@ namespace Files.App.ViewModels
 				filesAndFolders.Clear();
 				desktopIniUpdateTask = null;
 
-				// Defer clearing the visible list by 80ms: fast local folders swap atomically with zero blank flash,
-				// while slow network shares still clear promptly instead of showing stale items from the previous folder.
-				CancelDeferredClear();
-				var clearCts = new CancellationTokenSource();
-				deferredClearCTS = clearCts;
-				_ = Task.Run(async () =>
+				var canUseSnapshot = !forceRefresh && CanUseSnapshotCache(path);
+				var snapshotOptions = canUseSnapshot ? GetCurrentSnapshotOptions() : default;
+
+				// Fast path: 0ms instant restore from per-tab LRU snapshot cache + background SWR validation
+				if (canUseSnapshot && _snapshotCache.TryGet(path, in snapshotOptions, out var cachedSnapshot))
 				{
-					try
+					var swCache = Stopwatch.StartNew();
+					CancelDeferredClear();
+					CurrentFolder = cachedSnapshot.CurrentFolder;
+					filesAndFolders.AddRange(cachedSnapshot.Items);
+					ItemLoadStatusChanged?.Invoke(this, new ItemLoadStatusChangedEventArgs() { Status = ItemLoadStatusChangedEventArgs.ItemLoadStatus.InProgress });
+					await ApplyFilesAndFoldersChangesAsync();
+					IsLoadingItems = false;
+					PageTypeUpdated?.Invoke(this, new PageTypeUpdatedEventArgs()
 					{
-						await Task.Delay(80, clearCts.Token);
-						await dispatcherQueue.EnqueueOrInvokeAsync(() =>
-						{
-							if (clearCts.IsCancellationRequested || !pendingDirectoryReset || isDisposed)
-								return;
-
-							pendingDirectoryReset = false;
-							FilesAndFolders.Clear();
-							FoldersCount = 0;
-						});
-					}
-					catch (OperationCanceledException)
-					{
-					}
-				});
-
-				ItemLoadStatusChanged?.Invoke(this, new ItemLoadStatusChangedEventArgs() { Status = ItemLoadStatusChangedEventArgs.ItemLoadStatus.InProgress });
-
-				if (path.ToLowerInvariant().EndsWith(ShellLibraryItem.EXTENSION, StringComparison.Ordinal))
-				{
-					if (App.LibraryManager.TryGetLibrary(path, out var library) && !library.IsEmpty)
-					{
-						var libItem = new LibraryItem(library);
-						foreach (var folder in library.Folders)
-							await RapidAddItemsToCollectionAsync(folder, libItem);
-					}
+						IsTypeCloudDrive = false,
+						IsTypeGitRepository = IsValidGitDirectory
+					});
+					ItemLoadStatusChanged?.Invoke(this, new ItemLoadStatusChangedEventArgs() { Status = ItemLoadStatusChangedEventArgs.ItemLoadStatus.Complete, PreviousDirectory = previousDir, Path = path });
+					LogPerf($"[SnapshotHit] total={swCache.ElapsedMilliseconds}ms items={cachedSnapshot.Items.Count} | path={path}");
+					StartBackgroundSnapshotRevalidation(path, cachedSnapshot, addFilesCTS.Token);
+					AdaptiveLayoutHelpers.ApplyAdaptativeLayout(folderSettings, filesAndFolders.ToList());
 				}
 				else
 				{
-					await RapidAddItemsToCollectionAsync(path);
+					// Defer clearing the visible list by 250ms: local folders (even 4,000+ items) finish well before
+					// 250ms and swap atomically in a single Reset; slow network shares clear promptly after 250ms.
+					CancelDeferredClear();
+					var clearCts = new CancellationTokenSource();
+					deferredClearCTS = clearCts;
+					_ = Task.Run(async () =>
+					{
+						try
+						{
+							await Task.Delay(250, clearCts.Token);
+							await dispatcherQueue.EnqueueOrInvokeAsync(() =>
+							{
+								if (clearCts.IsCancellationRequested || !pendingDirectoryReset || isDisposed)
+									return;
+
+								pendingDirectoryReset = false;
+								FilesAndFolders.Clear();
+								FoldersCount = 0;
+							});
+						}
+						catch (OperationCanceledException)
+						{
+						}
+					});
+
+					ItemLoadStatusChanged?.Invoke(this, new ItemLoadStatusChangedEventArgs() { Status = ItemLoadStatusChangedEventArgs.ItemLoadStatus.InProgress });
+
+					if (path.ToLowerInvariant().EndsWith(ShellLibraryItem.EXTENSION, StringComparison.Ordinal))
+					{
+						if (App.LibraryManager.TryGetLibrary(path, out var library) && !library.IsEmpty)
+						{
+							var libItem = new LibraryItem(library);
+							foreach (var folder in library.Folders)
+								await RapidAddItemsToCollectionAsync(folder, libItem);
+						}
+					}
+					else
+					{
+						await RapidAddItemsToCollectionAsync(path);
+					}
+
+					ItemLoadStatusChanged?.Invoke(this, new ItemLoadStatusChangedEventArgs() { Status = ItemLoadStatusChangedEventArgs.ItemLoadStatus.Complete, PreviousDirectory = previousDir, Path = path });
+					IsLoadingItems = false;
+
+					CancelDeferredClear();
+					if (pendingDirectoryReset)
+					{
+						pendingDirectoryReset = false;
+						FilesAndFolders.Clear();
+						FoldersCount = 0;
+						UpdateEmptyTextType();
+					}
+
+					if (canUseSnapshot && !addFilesCTS.IsCancellationRequested && !IsLocationUnavailable && filesAndFolders.Count <= 12_000)
+					{
+						var snapshotItems = filesAndFolders.ToList();
+						var currentFolderSnap = CurrentFolder;
+						var isNet = DriveHelpers.IsNetworkPath(path);
+						var opts = snapshotOptions;
+						var snapPath = path;
+						_ = Task.Run(() =>
+						{
+							var fp = DirectorySnapshotCache.ComputeFingerprint(snapshotItems);
+							_snapshotCache.Set(snapPath, new DirectorySnapshot
+							{
+								Items = snapshotItems,
+								CurrentFolder = currentFolderSnap,
+								Fingerprint = fp,
+								IsNetworkPath = isNet,
+								Options = opts,
+							});
+						});
+					}
+
+					if (Interlocked.Exchange(ref desktopIniUpdateTask, null) is Task task)
+						await task;
+
+					AdaptiveLayoutHelpers.ApplyAdaptativeLayout(folderSettings, filesAndFolders.ToList());
 				}
-
-				ItemLoadStatusChanged?.Invoke(this, new ItemLoadStatusChangedEventArgs() { Status = ItemLoadStatusChangedEventArgs.ItemLoadStatus.Complete, PreviousDirectory = previousDir, Path = path });
-				IsLoadingItems = false;
-
-				CancelDeferredClear();
-				if (pendingDirectoryReset)
-				{
-					pendingDirectoryReset = false;
-					FilesAndFolders.Clear();
-					FoldersCount = 0;
-					UpdateEmptyTextType();
-				}
-
-				if (Interlocked.Exchange(ref desktopIniUpdateTask, null) is Task task)
-					await task;
-
-				AdaptiveLayoutHelpers.ApplyAdaptativeLayout(folderSettings, filesAndFolders.ToList());
 			}
 			finally
 			{
@@ -3956,6 +4089,7 @@ namespace Files.App.ViewModels
 			async Task HandleChangesOccurredAsync()
 			{
 				anyEdits = false;
+				_snapshotCache.Invalidate(WorkingDirectory);
 
 				// Sorting replaces the item list, so it must not overlap loading another folder
 				try
@@ -4677,6 +4811,7 @@ namespace Files.App.ViewModels
 				return;
 
 			isDisposed = true;
+			_snapshotCache.Clear();
 			CancelLoadAndClearFiles();
 			StopWatchingForLocationRestoration();
 			filterDebounceCS?.Cancel();

@@ -57,18 +57,23 @@ namespace Files.App.Utils.Storage
 				return (false, []);
 
 			var allBatches = new List<FastDirectoryEntry[]>();
+			var totalRawEntries = 0;
 			var ok = FastDirectoryEnumerator.TryEnumerateBatches(path, batch =>
 			{
 				allBatches.Add(batch.ToArray());
+				totalRawEntries += batch.Count;
 			}, cancellationToken);
 
 			if (!ok)
 				return (false, []);
 
+			// For directories <= 10,000 items, skip intermediate 25ms UI flushes so the ListView only
+			// receives a single Reset (eliminates multi-jump scrollbar & repeated full sorts).
+			var allowIntermediateFlushes = intermediateAction is not null && totalRawEntries > 10_000;
 			var sampler = new IntervalSampler(500);
 			var firstBatchSampler = new IntervalSampler(25);
 			var hasFlushedFirstBatch = false;
-			var tempList = new List<ListedItem>();
+			var tempList = new List<ListedItem>(Math.Min(totalRawEntries, 16_384));
 			var count = 0;
 
 			IUserSettingsService userSettingsService = Ioc.Default.GetRequiredService<IUserSettingsService>();
@@ -83,46 +88,44 @@ namespace Files.App.Utils.Storage
 				&& GitHelpers.IsRepositoryEx(path, out repoPath)
 				&& !string.IsNullOrEmpty(await GitHelpers.GetRepositoryHeadName(repoPath));
 
+			// Skip per-folder desktop.ini localized name lookups on huge directories (e.g. System32 with 100+ system folders)
+			var resolveLocalizedFolderNames = totalRawEntries <= 256;
+			var pathPrefix = path.EndsWith('\\') ? path : path + "\\";
+
 			foreach (var batch in allBatches)
 			{
-				foreach (var entry in batch)
+				for (int i = 0; i < batch.Length; i++)
 				{
+					ref readonly var entry = ref batch[i];
 					var attrs = entry.Attributes;
 					var isSystem = (attrs & FileAttributes.System) == FileAttributes.System;
 					var isHidden = (attrs & FileAttributes.Hidden) == FileAttributes.Hidden;
-					var startWithDot = entry.Name.StartsWith('.');
+					var startWithDot = entry.Name.Length > 0 && entry.Name[0] == '.';
 					if ((!isHidden ||
 						(showHiddenItems &&
 							(!isSystem || showProtectedSystemFiles))) &&
 						(!startWithDot || showDotFiles))
 					{
-						var findData = new Win32PInvoke.WIN32_FIND_DATA
-						{
-							dwFileAttributes = (uint)attrs,
-							dwReserved0 = entry.ReparseTag,
-							cFileName = entry.Name,
-							nFileSizeLow = (uint)(entry.Size & 0xFFFFFFFF),
-							nFileSizeHigh = (uint)((ulong)entry.Size >> 32),
-							ftCreationTime = new System.Runtime.InteropServices.ComTypes.FILETIME
-							{
-								dwLowDateTime = unchecked((int)(entry.CreationTimeFileTime & 0xFFFFFFFF)),
-								dwHighDateTime = unchecked((int)(entry.CreationTimeFileTime >> 32)),
-							},
-							ftLastAccessTime = new System.Runtime.InteropServices.ComTypes.FILETIME
-							{
-								dwLowDateTime = unchecked((int)(entry.LastAccessTimeFileTime & 0xFFFFFFFF)),
-								dwHighDateTime = unchecked((int)(entry.LastAccessTimeFileTime >> 32)),
-							},
-							ftLastWriteTime = new System.Runtime.InteropServices.ComTypes.FILETIME
-							{
-								dwLowDateTime = unchecked((int)(entry.LastWriteTimeFileTime & 0xFFFFFFFF)),
-								dwHighDateTime = unchecked((int)(entry.LastWriteTimeFileTime >> 32)),
-							},
-						};
+						var isDir = (attrs & FileAttributes.Directory) == FileAttributes.Directory;
+						var isReparsePoint = (attrs & FileAttributes.ReparsePoint) == FileAttributes.ReparsePoint;
+						var isSymlink = isReparsePoint && entry.ReparseTag == Win32PInvoke.IO_REPARSE_TAG_SYMLINK;
 
-						if ((attrs & FileAttributes.Directory) != FileAttributes.Directory)
+						if (!isDir)
 						{
-							var file = await GetFile(findData, path, isGitRepo, cancellationToken, isNetworkPath: false);
+							ListedItem? file;
+							// Synchronous zero-async fast path for regular files (99%+ of entries)
+							if (!isSymlink &&
+								!FileExtensionHelpers.IsShortcutOrUrlFile(entry.Name) &&
+								!FileExtensionHelpers.IsBrowsableZipFile(entry.Name, out _) &&
+								!entry.Name.EndsWith(ShellLibraryItem.EXTENSION, StringComparison.OrdinalIgnoreCase))
+							{
+								file = CreateRegularFileFast(in entry, pathPrefix, isGitRepo, isHidden);
+							}
+							else
+							{
+								file = await GetFile(ToWin32FindData(in entry), path, isGitRepo, cancellationToken, isNetworkPath: false);
+							}
+
 							if (file is not null)
 							{
 								var filePath = file.ItemPath!;
@@ -137,7 +140,16 @@ namespace Files.App.Utils.Storage
 						}
 						else
 						{
-							var folder = await GetFolder(findData, path, isGitRepo, cancellationToken, isNetworkPath: false);
+							ListedItem? folder;
+							if (!resolveLocalizedFolderNames)
+							{
+								folder = CreateFolderFast(in entry, pathPrefix, isGitRepo, isHidden);
+							}
+							else
+							{
+								folder = await GetFolder(ToWin32FindData(in entry), path, isGitRepo, cancellationToken, isNetworkPath: false);
+							}
+
 							if (folder is not null)
 							{
 								var folderPath = folder.ItemPath!;
@@ -166,19 +178,157 @@ namespace Files.App.Utils.Storage
 					if (cancellationToken.IsCancellationRequested || count == countLimit)
 						return (true, tempList);
 
-					if (intermediateAction is not null &&
+					if (allowIntermediateFlushes &&
 						(hasFlushedFirstBatch
 							? sampler.CheckNow()
 							: tempList.Count > 0 && firstBatchSampler.CheckNow()))
 					{
 						hasFlushedFirstBatch = true;
-						await intermediateAction(tempList);
+						await intermediateAction!(tempList);
 						tempList.Clear();
 					}
 				}
 			}
 
 			return (true, tempList);
+		}
+
+		private static Win32PInvoke.WIN32_FIND_DATA ToWin32FindData(in FastDirectoryEntry entry) => new()
+		{
+			dwFileAttributes = (uint)entry.Attributes,
+			dwReserved0 = entry.ReparseTag,
+			cFileName = entry.Name,
+			nFileSizeLow = (uint)(entry.Size & 0xFFFFFFFF),
+			nFileSizeHigh = (uint)((ulong)entry.Size >> 32),
+			ftCreationTime = new System.Runtime.InteropServices.ComTypes.FILETIME
+			{
+				dwLowDateTime = unchecked((int)(entry.CreationTimeFileTime & 0xFFFFFFFF)),
+				dwHighDateTime = unchecked((int)(entry.CreationTimeFileTime >> 32)),
+			},
+			ftLastAccessTime = new System.Runtime.InteropServices.ComTypes.FILETIME
+			{
+				dwLowDateTime = unchecked((int)(entry.LastAccessTimeFileTime & 0xFFFFFFFF)),
+				dwHighDateTime = unchecked((int)(entry.LastAccessTimeFileTime >> 32)),
+			},
+			ftLastWriteTime = new System.Runtime.InteropServices.ComTypes.FILETIME
+			{
+				dwLowDateTime = unchecked((int)(entry.LastWriteTimeFileTime & 0xFFFFFFFF)),
+				dwHighDateTime = unchecked((int)(entry.LastWriteTimeFileTime >> 32)),
+			},
+		};
+
+		private static ListedItem? CreateRegularFileFast(in FastDirectoryEntry entry, string pathPrefix, bool isGitRepo, bool isHidden)
+		{
+			if (!TryFileTimeToDateTime(entry.LastWriteTimeFileTime, out var itemModifiedDate) ||
+				!TryFileTimeToDateTime(entry.CreationTimeFileTime, out var itemCreatedDate) ||
+				!TryFileTimeToDateTime(entry.LastAccessTimeFileTime, out var itemLastAccessDate))
+				return null;
+
+			var itemName = entry.Name;
+			var itemPath = pathPrefix + itemName;
+			long itemSizeBytes = entry.Size;
+			var itemSize = itemSizeBytes.ToSizeString();
+			string itemType = fileTypeTextLocalized;
+			string? itemFileExtension = null;
+
+			if (itemName.Contains('.'))
+			{
+				itemFileExtension = Path.GetExtension(itemName);
+				var localizedType = FileTypesHelper.GetLocalizedTypeName(itemFileExtension);
+				itemType = !string.IsNullOrEmpty(localizedType)
+					? localizedType
+					: itemFileExtension!.Trim('.') + " " + itemType;
+			}
+
+			double opacity = isHidden ? Constants.UI.DimItemOpacity : 1;
+
+			if (isGitRepo)
+			{
+				return new GitItem()
+				{
+					PrimaryItemAttribute = StorageItemTypes.File,
+					FileExtension = itemFileExtension,
+					FileImage = null,
+					LoadFileIcon = false,
+					ItemNameRaw = itemName,
+					IsHiddenItem = isHidden,
+					Opacity = opacity,
+					ItemDateModifiedReal = itemModifiedDate,
+					ItemDateAccessedReal = itemLastAccessDate,
+					ItemDateCreatedReal = itemCreatedDate,
+					ItemType = itemType,
+					ItemPath = itemPath,
+					FileSize = itemSize,
+					FileSizeBytes = itemSizeBytes
+				};
+			}
+
+			return new ListedItem(null)
+			{
+				PrimaryItemAttribute = StorageItemTypes.File,
+				FileExtension = itemFileExtension,
+				FileImage = null,
+				LoadFileIcon = false,
+				ItemNameRaw = itemName,
+				IsHiddenItem = isHidden,
+				Opacity = opacity,
+				ItemDateModifiedReal = itemModifiedDate,
+				ItemDateAccessedReal = itemLastAccessDate,
+				ItemDateCreatedReal = itemCreatedDate,
+				ItemType = itemType,
+				ItemPath = itemPath,
+				FileSize = itemSize,
+				FileSizeBytes = itemSizeBytes
+			};
+		}
+
+		private static ListedItem? CreateFolderFast(in FastDirectoryEntry entry, string pathPrefix, bool isGitRepo, bool isHidden)
+		{
+			if (!TryFileTimeToDateTime(entry.LastWriteTimeFileTime, out var itemModifiedDate) ||
+				!TryFileTimeToDateTime(entry.CreationTimeFileTime, out var itemCreatedDate))
+				return null;
+
+			var itemName = entry.Name;
+			var itemPath = pathPrefix + itemName;
+			bool hasCustomIconHint = (entry.Attributes & (FileAttributes.ReadOnly | FileAttributes.System)) != 0;
+			double opacity = isHidden ? Constants.UI.DimItemOpacity : 1;
+
+			if (isGitRepo)
+			{
+				return new GitItem()
+				{
+					PrimaryItemAttribute = StorageItemTypes.Folder,
+					ItemNameRaw = itemName,
+					ItemDateModifiedReal = itemModifiedDate,
+					ItemDateCreatedReal = itemCreatedDate,
+					ItemType = folderTypeTextLocalized,
+					FileImage = null,
+					IsHiddenItem = isHidden,
+					HasCustomFolderIconHint = hasCustomIconHint,
+					Opacity = opacity,
+					LoadFileIcon = false,
+					ItemPath = itemPath,
+					FileSize = null,
+					FileSizeBytes = 0,
+				};
+			}
+
+			return new ListedItem(null)
+			{
+				PrimaryItemAttribute = StorageItemTypes.Folder,
+				ItemNameRaw = itemName,
+				ItemDateModifiedReal = itemModifiedDate,
+				ItemDateCreatedReal = itemCreatedDate,
+				ItemType = folderTypeTextLocalized,
+				FileImage = null,
+				IsHiddenItem = isHidden,
+				HasCustomFolderIconHint = hasCustomIconHint,
+				Opacity = opacity,
+				LoadFileIcon = false,
+				ItemPath = itemPath,
+				FileSize = null,
+				FileSizeBytes = 0,
+			};
 		}
 
 		public static async Task<List<ListedItem>> ListEntries(

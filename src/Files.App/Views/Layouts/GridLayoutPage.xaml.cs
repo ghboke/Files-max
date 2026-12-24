@@ -255,8 +255,9 @@ namespace Files.App.Views.Layouts
 		}
 
 		private int _scrollRestoreVersion;
+		private double? _pendingScrollOffset;
 
-		public override bool TryRestoreScrollPosition(string? anchorItemPath, double anchorViewportY, double fallbackOffset)
+		public override bool TryRestoreScrollPosition(double verticalOffset)
 		{
 			if (ContentScroller is not { } scroller)
 			{
@@ -266,49 +267,46 @@ namespace Files.App.Views.Layouts
 					return false;
 			}
 
-			var version = ++_scrollRestoreVersion;
+			FileList.LayoutUpdated -= OnScrollRestoreLayoutUpdated;
+			_scrollRestoreVersion++;
+			_pendingScrollOffset = verticalOffset;
 			scroller.BringIntoViewOnFocusChange = false;
-			var targetOffset = Math.Clamp(fallbackOffset, 0, Math.Max(0, scroller.ScrollableHeight));
-			scroller.ChangeView(null, targetOffset, null, true);
+			FileList.LayoutUpdated += OnScrollRestoreLayoutUpdated;
+			FileList.InvalidateArrange();
+			return true;
+		}
+
+		private void OnScrollRestoreLayoutUpdated(object? sender, object e)
+		{
+			FileList.LayoutUpdated -= OnScrollRestoreLayoutUpdated;
+
+			if (_pendingScrollOffset is not double target || ContentScroller is not { } scroller)
+				return;
+
+			_pendingScrollOffset = null;
+			var version = _scrollRestoreVersion;
+			var clamped = Math.Clamp(target, 0, Math.Max(0, scroller.ScrollableHeight));
+			scroller.ChangeView(null, clamped, null, true);
 
 			DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
 			{
-				if (_scrollRestoreVersion != version || ContentScroller is not { } s)
-					return;
-
-				var clamped = Math.Clamp(fallbackOffset, 0, Math.Max(0, s.ScrollableHeight));
-				if (Math.Abs(s.VerticalOffset - clamped) > 1.0)
-					s.ChangeView(null, clamped, null, true);
-
-				DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
-				{
-					if (_scrollRestoreVersion == version && ContentScroller is { } s2)
-						s2.BringIntoViewOnFocusChange = true;
-				});
+				if (_scrollRestoreVersion == version && ContentScroller is { } s)
+					s.BringIntoViewOnFocusChange = true;
 			});
-
-			return true;
 		}
 
 		protected override void OnNavigatingFrom(NavigatingCancelEventArgs e)
 		{
+			FileList.LayoutUpdated -= OnScrollRestoreLayoutUpdated;
 			_scrollRestoreVersion++;
+			_pendingScrollOffset = null;
 
 			if (ParentShellPageInstance is BaseShellPage shellPage &&
-				(ContentScroller ?? FileList.FindDescendant<ScrollViewer>(x => x.Name == "ScrollViewer")) is { } scroller &&
-				shellPage.ShellViewModel?.WorkingDirectory is { } currentDir)
+				(ContentScroller ?? FileList.FindDescendant<ScrollViewer>(x => x.Name == "ScrollViewer")) is { } scroller)
 			{
-				string? anchorPath = null;
-				double anchorViewportY = 0;
-
-				var candidate = SelectedItems?.LastOrDefault();
-				if (candidate is not null && FileList.ContainerFromItem(candidate) is FrameworkElement container)
-				{
-					anchorPath = candidate.ItemPath;
-					anchorViewportY = container.TransformToVisual(scroller).TransformPoint(default).Y;
-				}
-
-				shellPage.SaveScrollPosition(currentDir, anchorPath, anchorViewportY, scroller.VerticalOffset);
+				scroller.BringIntoViewOnFocusChange = true;
+				if (shellPage.ShellViewModel?.WorkingDirectory is { } currentDir)
+					shellPage.SaveScrollPosition(currentDir, scroller.VerticalOffset);
 			}
 
 			base.OnNavigatingFrom(e);

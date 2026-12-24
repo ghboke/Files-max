@@ -186,8 +186,9 @@ namespace Files.App.Views.Layouts
 
 		private bool _isRestoringScroll;
 		private int _scrollRestoreVersion;
+		private double? _pendingScrollOffset;
 
-		public override bool TryRestoreScrollPosition(string? anchorItemPath, double anchorViewportY, double fallbackOffset)
+		public override bool TryRestoreScrollPosition(double verticalOffset)
 		{
 			if (ContentScroller is not { } scroller)
 			{
@@ -197,43 +198,42 @@ namespace Files.App.Views.Layouts
 					return false;
 			}
 
-			var version = ++_scrollRestoreVersion;
+			FileList.LayoutUpdated -= OnScrollRestoreLayoutUpdated;
+			_scrollRestoreVersion++;
 			_isRestoringScroll = true;
+			_pendingScrollOffset = verticalOffset;
 			scroller.BringIntoViewOnFocusChange = false;
 
-			var targetOffset = Math.Clamp(fallbackOffset, 0, Math.Max(0, scroller.ScrollableHeight));
-			var accepted = scroller.ChangeView(null, targetOffset, null, true);
-			ShellViewModel.LogPerf($"[ScrollRestore-1] target={fallbackOffset:F1} clamped={targetOffset:F1} scrollable={scroller.ScrollableHeight:F1} accepted={accepted} actual={scroller.VerticalOffset:F1}");
+			// Apply once on the single LayoutUpdated fired right after WinUI finishes measuring the Reset
+			FileList.LayoutUpdated += OnScrollRestoreLayoutUpdated;
+			FileList.InvalidateArrange();
+			return true;
+		}
 
-			// After WinUI processes CollectionChanged.Reset layout and FocusActivePane, ensure offset stuck
+		private void OnScrollRestoreLayoutUpdated(object? sender, object e)
+		{
+			FileList.LayoutUpdated -= OnScrollRestoreLayoutUpdated;
+
+			if (_pendingScrollOffset is not double target || ContentScroller is not { } scroller)
+			{
+				_isRestoringScroll = false;
+				return;
+			}
+
+			_pendingScrollOffset = null;
+			var version = _scrollRestoreVersion;
+			var clamped = Math.Clamp(target, 0, Math.Max(0, scroller.ScrollableHeight));
+			scroller.ChangeView(null, clamped, null, true);
+
 			DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
 			{
-				if (_scrollRestoreVersion != version || ContentScroller is not { } s)
-					return;
-
-				var clamped = Math.Clamp(fallbackOffset, 0, Math.Max(0, s.ScrollableHeight));
-				if (Math.Abs(s.VerticalOffset - clamped) > 1.0)
+				if (_scrollRestoreVersion == version)
 				{
-					var ok2 = s.ChangeView(null, clamped, null, true);
-					ShellViewModel.LogPerf($"[ScrollRestore-2] target={fallbackOffset:F1} clamped={clamped:F1} scrollable={s.ScrollableHeight:F1} accepted={ok2} prev={s.VerticalOffset:F1}");
+					_isRestoringScroll = false;
+					if (ContentScroller is { } s)
+						s.BringIntoViewOnFocusChange = true;
 				}
-
-				// Re-enable BringIntoViewOnFocusChange on the following tick after ChangeView settles
-				DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
-				{
-					if (_scrollRestoreVersion == version)
-					{
-						_isRestoringScroll = false;
-						if (ContentScroller is { } s2)
-						{
-							s2.BringIntoViewOnFocusChange = true;
-							ShellViewModel.LogPerf($"[ScrollRestore-Final] finalOffset={s2.VerticalOffset:F1} scrollable={s2.ScrollableHeight:F1}");
-						}
-					}
-				});
 			});
-
-			return true;
 		}
 
 		protected override void ItemManipulationModel_ScrollToTopInvoked(object? sender, EventArgs e)
@@ -325,15 +325,17 @@ namespace Files.App.Views.Layouts
 
 		protected override void OnNavigatingFrom(NavigatingCancelEventArgs e)
 		{
+			FileList.LayoutUpdated -= OnScrollRestoreLayoutUpdated;
 			_scrollRestoreVersion++;
 			_isRestoringScroll = false;
+			_pendingScrollOffset = null;
 
 			if (ParentShellPageInstance is BaseShellPage shellPage &&
 				(ContentScroller ?? FileList.FindDescendant<ScrollViewer>(x => x.Name == "ScrollViewer")) is { } scroller)
 			{
 				scroller.BringIntoViewOnFocusChange = true;
 				if (shellPage.ShellViewModel?.WorkingDirectory is { } currentDir)
-					shellPage.SaveScrollPosition(currentDir, null, 0, scroller.VerticalOffset);
+					shellPage.SaveScrollPosition(currentDir, scroller.VerticalOffset);
 			}
 
 			base.OnNavigatingFrom(e);
@@ -429,9 +431,14 @@ namespace Files.App.Views.Layouts
 			var size = UserSettingsService.LayoutSettingsService.DetailsViewSize;
 			if (itemContainerSize != size)
 			{
-				// Changing size still requires a style refresh, even when both sizes use the same style.
-				FileList.ItemContainerStyle = size == DetailsViewSizeKind.Compact ? RegularItemContainerStyle : CompactItemContainerStyle;
-				FileList.ItemContainerStyle = size == DetailsViewSizeKind.Compact ? CompactItemContainerStyle : RegularItemContainerStyle;
+				// Fix ListViewItem container Height directly so ItemsStackPanel virtualization always
+				// calculates exact, stable ScrollableHeight before DataTemplate bindings resolve.
+				var baseStyle = size == DetailsViewSizeKind.Compact ? CompactItemContainerStyle : RegularItemContainerStyle;
+				var rowHeight = (double)LayoutSizeKindHelper.GetDetailsViewRowHeight(size);
+				var containerStyle = new Style(typeof(ListViewItem)) { BasedOn = baseStyle };
+				containerStyle.Setters.Add(new Setter(FrameworkElement.HeightProperty, rowHeight));
+				containerStyle.Setters.Add(new Setter(FrameworkElement.MinHeightProperty, rowHeight));
+				FileList.ItemContainerStyle = containerStyle;
 				itemContainerSize = size;
 			}
 
