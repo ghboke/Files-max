@@ -460,3 +460,8 @@ GetCurrentThread
 GetCurrentPackageFullName
 FILE_FULL_DIR_INFO
 FILE_INFO_BY_HANDLE_CLASS
+DragAcceptFiles
+DragQueryPoint
+DragFinish
+ChangeWindowMessageFilterEx
+RevokeDragDrop

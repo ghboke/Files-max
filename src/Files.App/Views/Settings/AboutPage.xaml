@@ -81,7 +81,7 @@
 			<!--  Based on Files Notice  -->
 			<wctcontrols:SettingsCard
 				HorizontalAlignment="Stretch"
-				Description="基于开源项目 Files 修改，由果核剥壳维护，新增多宫格（最多 4 窗格独立标签）与极速目录浏览优化。"
+				Description="基于开源项目 Files 修改，由果核剥壳维护，新增多宫格与极速目录浏览优化。"
 				Header="关于 Files Max">
 				<wctcontrols:SettingsCard.HeaderIcon>
 					<FontIcon Glyph="&#xE74C;" />

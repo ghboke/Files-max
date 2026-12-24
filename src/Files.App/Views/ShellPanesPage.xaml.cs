@@ -377,6 +377,74 @@ namespace Files.App.Views
 		}
 
 		/// <inheritdoc/>
+		public async Task HandleExternalFileDropAsync(IReadOnlyList<string> paths, Windows.Foundation.Point clientPointDips, bool forceCopy, bool forceMove)
+		{
+			if (paths.Count == 0)
+				return;
+
+			IShellPage? targetPane = null;
+			foreach (var host in _paneHosts)
+			{
+				try
+				{
+					var topLeft = host.TransformToVisual(null).TransformPoint(new Windows.Foundation.Point(0, 0));
+					var rect = new Windows.Foundation.Rect(topLeft.X, topLeft.Y, host.ActualWidth, host.ActualHeight);
+					if (rect.Contains(clientPointDips))
+					{
+						targetPane = host.ActiveShellPage;
+						break;
+					}
+				}
+				catch
+				{
+				}
+			}
+
+			targetPane ??= ActivePaneOrColumn ?? GetPane(0);
+			if (targetPane is null || targetPane.InstanceViewModel.IsPageTypeSearchResults || targetPane.ShellViewModel is null)
+				return;
+
+			var workingDirectoryPath = targetPane.ShellViewModel.WorkingDirectory;
+			if (string.IsNullOrWhiteSpace(workingDirectoryPath) ||
+				string.Equals(workingDirectoryPath, "Home", StringComparison.OrdinalIgnoreCase))
+			{
+				return;
+			}
+
+			var workingDirectory = workingDirectoryPath.TrimPath()!;
+			var sourceItems = new List<IStorageItemWithPath>(paths.Count);
+			foreach (var rawPath in paths)
+			{
+				if (string.IsNullOrWhiteSpace(rawPath))
+					continue;
+				var fullPath = System.IO.Path.GetFullPath(rawPath);
+				var isDirectory = Win32Helper.HasFileAttribute(fullPath, System.IO.FileAttributes.Directory);
+				sourceItems.Add(StorageHelpers.FromPathAndType(fullPath, isDirectory ? FilesystemItemType.Directory : FilesystemItemType.File));
+			}
+
+			if (sourceItems.Count == 0 ||
+				sourceItems.AreItemsAlreadyInFolder(workingDirectoryPath) ||
+				sourceItems.ContainsDestinationOrAncestor(workingDirectoryPath))
+			{
+				return;
+			}
+
+			ActivePane = targetPane;
+
+			var destinations = sourceItems
+				.Select(item => System.IO.Path.Combine(workingDirectory, System.IO.Path.GetFileName(item.Path.TrimEnd('\\', '/'))))
+				.ToList();
+
+			var isRecycleBin = workingDirectory.StartsWith(Constants.UserEnvironmentPaths.RecycleBinPath, StringComparison.Ordinal);
+			var shouldMove = !forceCopy && (forceMove || isRecycleBin || sourceItems.AreItemsInSameDrive(workingDirectoryPath));
+
+			if (shouldMove)
+				await targetPane.FilesystemHelpers.MoveItemsAsync(sourceItems, destinations, true, true);
+			else
+				await targetPane.FilesystemHelpers.CopyItemsAsync(sourceItems, destinations, true, true);
+		}
+
+		/// <inheritdoc/>
 		public void OpenInOtherPane(string path)
 		{
 			if (!IsMultiPaneActive || string.IsNullOrEmpty(path))

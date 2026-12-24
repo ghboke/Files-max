@@ -27,6 +27,7 @@ namespace Files.App
 		private bool CanWindowToFront { get; set; } = true;
 		private readonly Lock _canWindowToFrontLock = new();
 		private bool _isWindowIconInitialized;
+		private bool _isElevatedDropInitialized;
 
 		protected override bool PersistPlacement => true;
 
@@ -294,6 +295,8 @@ namespace Files.App
 					{
 						if (!_isWindowIconInitialized)
 							rootFrame.RunAfterNextRender(InitializeWindowIcon);
+						if (!_isElevatedDropInitialized)
+							rootFrame.RunAfterNextRender(InitializeElevatedDropFallback);
 					};
 					rootFrame.NavigationFailed += (s, e) =>
 					{
@@ -449,8 +452,112 @@ namespace Files.App
 			}
 		}
 
+		private unsafe void InitializeElevatedDropFallback()
+		{
+			if (_isElevatedDropInitialized)
+				return;
+
+			var securityService = Ioc.Default.GetService<IWindowsSecurityService>();
+			if (securityService?.IsAppElevated() != true)
+				return;
+
+			_isElevatedDropInitialized = true;
+
+			try
+			{
+				var mainHwnd = new HWND(WindowHandle);
+				if (mainHwnd.IsNull)
+					return;
+
+				// WinUI 3's WinRT CoreDragDropManager fails when running elevated (WindowsAppSDK #4433).
+				// Revoke broken WinRT drop targets on the HWND tree and enable native Win32 WM_DROPFILES instead.
+				RevokeDragDropRecursive(mainHwnd);
+
+				const uint WM_DROPFILES = 0x0233;
+				const uint WM_COPYDATA = 0x004A;
+				const uint WM_COPYGLOBALDATA = 0x0049;
+
+				Windows.Win32.PInvoke.ChangeWindowMessageFilterEx(mainHwnd, WM_DROPFILES, Windows.Win32.UI.WindowsAndMessaging.WINDOW_MESSAGE_FILTER_ACTION.MSGFLT_ALLOW, null);
+				Windows.Win32.PInvoke.ChangeWindowMessageFilterEx(mainHwnd, WM_COPYDATA, Windows.Win32.UI.WindowsAndMessaging.WINDOW_MESSAGE_FILTER_ACTION.MSGFLT_ALLOW, null);
+				Windows.Win32.PInvoke.ChangeWindowMessageFilterEx(mainHwnd, WM_COPYGLOBALDATA, Windows.Win32.UI.WindowsAndMessaging.WINDOW_MESSAGE_FILTER_ACTION.MSGFLT_ALLOW, null);
+				Windows.Win32.PInvoke.DragAcceptFiles(mainHwnd, true);
+			}
+			catch (Exception ex)
+			{
+				App.Logger.LogWarning(ex, "Failed to initialize elevated Win32 drag-and-drop fallback.");
+			}
+		}
+
+		private static unsafe void RevokeDragDropRecursive(HWND parent)
+		{
+			Windows.Win32.PInvoke.RevokeDragDrop(parent);
+			HWND child = HWND.Null;
+			while (true)
+			{
+				child = Windows.Win32.PInvoke.FindWindowEx(parent, child, (PCWSTR)null, (PCWSTR)null);
+				if (child.IsNull)
+					break;
+				RevokeDragDropRecursive(child);
+			}
+		}
+
+		private void HandleWin32DropFiles(WPARAM wParam)
+		{
+			var hDrop = new Windows.Win32.UI.Shell.HDROP((nint)wParam.Value);
+			var droppedPaths = new List<string>();
+			System.Drawing.Point dropPointPx = default;
+
+			try
+			{
+				Windows.Win32.PInvoke.DragQueryPoint(hDrop, out dropPointPx);
+				uint count = Windows.Win32.PInvoke.DragQueryFile(hDrop, uint.MaxValue, Span<char>.Empty);
+				for (uint i = 0; i < count; i++)
+				{
+					uint needed = Windows.Win32.PInvoke.DragQueryFile(hDrop, i, Span<char>.Empty);
+					if (needed == 0)
+						continue;
+
+					char[] buffer = new char[needed + 1];
+					uint copied = Windows.Win32.PInvoke.DragQueryFile(hDrop, i, buffer);
+					if (copied > 0)
+						droppedPaths.Add(new string(buffer, 0, (int)copied));
+				}
+			}
+			finally
+			{
+				Windows.Win32.PInvoke.DragFinish(hDrop);
+			}
+
+			if (droppedPaths.Count == 0)
+				return;
+
+			var forceCopy = (Windows.Win32.PInvoke.GetKeyState(0x11 /* VK_CONTROL */) & 0x8000) != 0;
+			var forceMove = (Windows.Win32.PInvoke.GetKeyState(0x10 /* VK_SHIFT */) & 0x8000) != 0;
+
+			DispatcherQueue.TryEnqueue(async () =>
+			{
+				try
+				{
+					var scale = (Content as FrameworkElement)?.XamlRoot?.RasterizationScale ?? 1.0;
+					var dropPointDips = new Windows.Foundation.Point(dropPointPx.X / scale, dropPointPx.Y / scale);
+					var paneHolder = Ioc.Default.GetService<IContentPageContext>()?.ShellPage?.PaneHolder
+						?? (MainPageViewModel.AppInstances.ElementAtOrDefault(App.AppModel.TabStripSelectedIndex)?.TabItemContent as IShellPanesPage)
+						?? (MainPageViewModel.AppInstances.FirstOrDefault()?.TabItemContent as IShellPanesPage);
+
+					if (paneHolder is not null)
+						await paneHolder.HandleExternalFileDropAsync(droppedPaths, dropPointDips, forceCopy, forceMove);
+				}
+				catch (Exception ex)
+				{
+					App.Logger.LogWarning(ex, "Failed to handle elevated Win32 file drop.");
+				}
+			});
+		}
+
 		protected override bool OnWindowMessageReceived(uint message, WPARAM wParam, LPARAM lParam, ref LRESULT result)
 		{
+			const uint WM_DROPFILES = 0x0233;
+
 			if ((!CanWindowToFront) && message == Windows.Win32.PInvoke.WM_WINDOWPOSCHANGING)
 			{
 				Win32Helper.ForceWindowPosition(lParam.Value);
@@ -459,6 +566,12 @@ namespace Files.App
 			else if (message == Windows.Win32.PInvoke.WM_MENUCHAR && (wParam.Value & 0xFFFF) == '\r')
 			{
 				result = new(Win32PInvoke.MNC_CLOSE << 16);
+				return true;
+			}
+			else if (message == WM_DROPFILES)
+			{
+				HandleWin32DropFiles(wParam);
+				result = default;
 				return true;
 			}
 

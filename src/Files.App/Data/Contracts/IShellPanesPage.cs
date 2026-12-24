@@ -98,5 +98,7 @@ namespace Files.App.Data.Contracts
 		public void SelectPreviousTabInActivePane();
 
 		public bool SelectTabByIndexInActivePane(int index);
+
+		public Task HandleExternalFileDropAsync(IReadOnlyList<string> paths, Windows.Foundation.Point clientPointDips, bool forceCopy, bool forceMove);
 	}
 }
