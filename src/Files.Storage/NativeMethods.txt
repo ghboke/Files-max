@@ -467,3 +467,4 @@ ChangeWindowMessageFilterEx
 RevokeDragDrop
 SHDoDragDrop
 OleInitialize
+ReleaseCapture

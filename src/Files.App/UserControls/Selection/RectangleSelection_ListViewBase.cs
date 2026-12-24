@@ -214,6 +214,16 @@ namespace Files.App.UserControls.Selection
 				return;
 			}
 
+			// In elevated mode (CanDragItems == false), pressing directly on an item starts native file drag instead of marquee selection
+			if (!uiElement.CanDragItems && e.OriginalSource is DependencyObject source)
+			{
+				for (DependencyObject? cur = source; cur is not null && !ReferenceEquals(cur, uiElement); cur = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(cur))
+				{
+					if (cur is Microsoft.UI.Xaml.Controls.Primitives.SelectorItem)
+						return;
+				}
+			}
+
 			FetchItemsPosition();
 
 			selectionStrategy = e.KeyModifiers.HasFlag(VirtualKeyModifiers.Control) ?

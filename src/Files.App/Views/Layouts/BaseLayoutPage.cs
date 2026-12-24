@@ -372,6 +372,7 @@ namespace Files.App.Views.Layouts
 		private PointerEventHandler? _elevatedDragPointerMovedHandler;
 		private PointerEventHandler? _elevatedDragPointerReleasedHandler;
 		private ListedItem? _pendingNativeDragItem;
+		private SelectorItem? _pendingNativeDragContainer;
 		private Windows.Foundation.Point _pendingNativeDragOrigin;
 		private uint _pendingNativeDragPointerId;
 
@@ -386,7 +387,6 @@ namespace Files.App.Views.Layouts
 				AddHandler(UIElement.PointerPressedEvent, _elevatedDragPointerPressedHandler, true);
 				AddHandler(UIElement.PointerMovedEvent, _elevatedDragPointerMovedHandler, true);
 				AddHandler(UIElement.PointerReleasedEvent, _elevatedDragPointerReleasedHandler, true);
-				AddHandler(UIElement.PointerCanceledEvent, _elevatedDragPointerReleasedHandler, true);
 			}
 		}
 
@@ -398,11 +398,9 @@ namespace Files.App.Views.Layouts
 			if (_elevatedDragPointerMovedHandler is not null)
 				RemoveHandler(UIElement.PointerMovedEvent, _elevatedDragPointerMovedHandler);
 			if (_elevatedDragPointerReleasedHandler is not null)
-			{
 				RemoveHandler(UIElement.PointerReleasedEvent, _elevatedDragPointerReleasedHandler);
-				RemoveHandler(UIElement.PointerCanceledEvent, _elevatedDragPointerReleasedHandler);
-			}
 			_pendingNativeDragItem = null;
+			_pendingNativeDragContainer = null;
 			jumpTimer?.Stop();
 			if (jumpTimer is not null)
 			{
@@ -1783,7 +1781,21 @@ namespace Files.App.Views.Layouts
 			if (item is null)
 				return;
 
+			if (!selectorItem.IsSelected && !e.KeyModifiers.HasFlag(VirtualKeyModifiers.Shift))
+			{
+				if (ItemsControl is ListViewBase listViewBase)
+				{
+					listViewBase.SelectedItems.Clear();
+					listViewBase.SelectedItem = item;
+				}
+				else
+				{
+					selectorItem.IsSelected = true;
+				}
+			}
+
 			_pendingNativeDragItem = item;
+			_pendingNativeDragContainer = selectorItem;
 			_pendingNativeDragOrigin = pt.Position;
 			_pendingNativeDragPointerId = e.Pointer.PointerId;
 		}
@@ -1813,7 +1825,9 @@ namespace Files.App.Views.Layouts
 			}
 
 			var anchorItem = _pendingNativeDragItem;
+			var anchorContainer = _pendingNativeDragContainer;
 			_pendingNativeDragItem = null;
+			_pendingNativeDragContainer = null;
 
 			List<ListedItem> itemsToDrag;
 			if (SelectedItems is { Count: > 0 } && SelectedItems.Contains(anchorItem))
@@ -1834,15 +1848,16 @@ namespace Files.App.Views.Layouts
 			if (paths.Count == 0)
 				return;
 
-			DispatcherQueue.TryEnqueue(() => StartElevatedNativeDrag(paths));
+			DispatcherQueue.TryEnqueue(() => StartElevatedNativeDrag(paths, anchorContainer));
 		}
 
 		private void ElevatedDrag_PointerReleased(object sender, PointerRoutedEventArgs e)
 		{
 			_pendingNativeDragItem = null;
+			_pendingNativeDragContainer = null;
 		}
 
-		private void StartElevatedNativeDrag(IReadOnlyList<string> paths)
+		private void StartElevatedNativeDrag(IReadOnlyList<string> paths, SelectorItem? anchorContainer)
 		{
 			if (itemDragging || paths.Count == 0)
 				return;
@@ -1851,6 +1866,7 @@ namespace Files.App.Views.Layouts
 			MainWindow.Instance.SetCanWindowToFront(false);
 			try
 			{
+				anchorContainer?.ReleasePointerCaptures();
 				ReleasePointerCaptures();
 				ItemsControl?.ReleasePointerCaptures();
 				ShellDataObject.DoFileDragDrop(new(MainWindow.Instance.WindowHandle), paths);

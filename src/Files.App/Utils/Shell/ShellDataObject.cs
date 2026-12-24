@@ -129,7 +129,8 @@ namespace Files.App.Utils.Shell
 				}
 
 				// WinUI 3 STA calls RoInitialize, not OleInitialize; OLE drag-drop requires OleInitialize on this thread.
-				PInvoke.OleInitialize(null);
+				var oleHr = PInvoke.OleInitialize(null);
+				PInvoke.ReleaseCapture();
 
 				const Windows.Win32.System.Ole.DROPEFFECT allowedEffects =
 					Windows.Win32.System.Ole.DROPEFFECT.DROPEFFECT_COPY |
@@ -137,7 +138,7 @@ namespace Files.App.Utils.Shell
 					Windows.Win32.System.Ole.DROPEFFECT.DROPEFFECT_LINK;
 				var hr = PInvoke.SHDoDragDrop(ownerHwnd, dataObject, null, allowedEffects, out var performedEffect);
 				if (hr.Failed)
-					App.Logger.LogWarning("SHDoDragDrop failed with HRESULT 0x{Hr:X8}", (uint)hr.Value);
+					App.Logger.LogWarning("ElevatedDrag: OleInit=0x{OleHr:X8}, SHDoDragDrop failed with HRESULT 0x{Hr:X8}", (uint)oleHr.Value, (uint)hr.Value);
 				return (uint)performedEffect;
 			}
 			finally
