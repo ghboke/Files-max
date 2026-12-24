@@ -298,7 +298,7 @@
 						FontSize="12"
 						FontWeight="SemiBold"
 						Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-						Text="Files" />
+						Text="Files Max" />
 					<Button
 						Height="26"
 						Padding="8,0"

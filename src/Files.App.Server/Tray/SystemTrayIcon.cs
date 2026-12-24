@@ -275,7 +275,7 @@ namespace Files.App.Server
 
 			_lastLaunchDate = DateTime.Now;
 			if (!ServerHost.ActivateWindow())
-				_ = SafetyExtensions.IgnoreExceptions(() => Launcher.LaunchUriAsync(new Uri("files-dev:")).AsTask(), Program.Logger);
+				_ = SafetyExtensions.IgnoreExceptions(() => Launcher.LaunchUriAsync(new Uri("files-max:")).AsTask(), Program.Logger);
 		}
 
 		private void OnDocumentationClicked()

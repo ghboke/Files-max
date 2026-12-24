@@ -409,3 +409,7 @@ FodyWeavers.xsd
 *.sln.iml
 .idea/
 src/Files.App/Assets/FilesOpenDialog/Files.App.Launcher.exe.sha256
+
+# Files Max portable build outputs
+Files-Portable-x64/
+Files-Max-Portable-x64/
