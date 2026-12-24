@@ -416,3 +416,5 @@ src/Files.App/Assets/FilesOpenDialog/Files.App.Launcher.exe.sha256
 Files-Portable-x64/
 Files-Max-Portable-*/
 Files-Max-Standalone-*/
+release/
+installer/generated-*.nsh
