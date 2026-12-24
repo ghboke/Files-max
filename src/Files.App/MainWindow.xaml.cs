@@ -493,7 +493,7 @@ namespace Files.App
 				}
 				else
 				{
-					App.Logger.LogInformation("Elevated OLE IDropTarget registered (hwnd=0x{Hwnd:X}).", (nint)mainHwnd.Value);
+					App.Logger.LogDebug("Elevated OLE IDropTarget registered (hwnd=0x{Hwnd:X}).", (nint)mainHwnd.Value);
 					Closed += (_, _) =>
 					{
 						try { Windows.Win32.PInvoke.RevokeDragDrop(mainHwnd); } catch { }

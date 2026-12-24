@@ -48,11 +48,12 @@ namespace Files.App.Utils.Shell
 				*pdwEffect = effect;
 
 				var ptDraw = new System.Drawing.Point(pt.x, pt.y);
-				_dropTargetHelper?.DragEnter(_hwnd, pDataObj, &ptDraw, effect);
+				var helperHr = _dropTargetHelper?.DragEnter(_hwnd, pDataObj, &ptDraw, effect) ?? HRESULT.S_FALSE;
+				App.Logger.LogDebug("ElevatedDropTarget.DragEnter: paths={Count}, pt=({X},{Y}), effect={Effect}, helperHr=0x{Hr:X8}", _currentPaths.Count, pt.x, pt.y, effect, (uint)helperHr.Value);
 			}
 			catch (Exception ex)
 			{
-				App.Logger.LogDebug(ex, "ElevatedWindowDropTarget.DragEnter failed.");
+				App.Logger.LogWarning(ex, "ElevatedWindowDropTarget.DragEnter failed.");
 				*pdwEffect = DROPEFFECT.DROPEFFECT_NONE;
 			}
 			return HRESULT.S_OK;
@@ -71,7 +72,7 @@ namespace Files.App.Utils.Shell
 			}
 			catch (Exception ex)
 			{
-				App.Logger.LogDebug(ex, "ElevatedWindowDropTarget.DragOver failed.");
+				App.Logger.LogWarning(ex, "ElevatedWindowDropTarget.DragOver failed.");
 				*pdwEffect = DROPEFFECT.DROPEFFECT_NONE;
 			}
 			return HRESULT.S_OK;
@@ -102,6 +103,7 @@ namespace Files.App.Utils.Shell
 
 				var ptDraw = new System.Drawing.Point(pt.x, pt.y);
 				_dropTargetHelper?.Drop(pDataObj, &ptDraw, effect);
+				App.Logger.LogDebug("ElevatedDropTarget.Drop: paths={Count}, pt=({X},{Y}), effect={Effect}", paths.Count, pt.x, pt.y, effect);
 
 				if (effect != DROPEFFECT.DROPEFFECT_NONE && paths.Count > 0)
 				{

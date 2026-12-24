@@ -140,15 +140,115 @@ namespace Files.App.Utils.Shell
 
 				// WinUI 3 STA calls RoInitialize, not OleInitialize; OLE drag-drop requires OleInitialize on this thread.
 				var oleHr = PInvoke.OleInitialize(null);
-				AttachDragImage(dataObject, paths);
+				var imgStatus = AttachDragImage(dataObject, paths);
+				CancelWindowPointerTree(ownerHwnd);
 				PInvoke.ReleaseCapture();
+
+				short lbtnSync = PInvoke.GetKeyState(0x01 /* VK_LBUTTON */);
+				short lbtnAsync = PInvoke.GetAsyncKeyState(0x01 /* VK_LBUTTON */);
+				bool mouseInPointer = PInvoke.IsMouseInPointerEnabled();
+				uint uiThreadId = PInvoke.GetCurrentThreadId();
+				var dropSource = new ElevatedDropSource();
+				var sw = System.Diagnostics.Stopwatch.StartNew();
+
+				int fedMoves = 0;
+				int fedUps = 0;
+				nint lastCaptureHwnd = 0;
+				using var feederCts = new CancellationTokenSource();
+				var feederTask = Task.Run(() =>
+				{
+					const uint WM_MOUSEMOVE = 0x0200;
+					const uint WM_LBUTTONUP = 0x0202;
+					const uint WM_KEYDOWN = 0x0100;
+					const int VK_LBUTTON = 0x01;
+					const int VK_SHIFT = 0x10;
+					const int VK_CONTROL = 0x11;
+					const int VK_ESCAPE = 0x1B;
+
+					Thread.Sleep(8);
+					bool sentInitial = false;
+					System.Drawing.Point lastPt = default;
+					nuint lastWParam = 0;
+
+					while (!feederCts.IsCancellationRequested)
+					{
+						var gui = new Windows.Win32.UI.WindowsAndMessaging.GUITHREADINFO
+						{
+							cbSize = (uint)sizeof(Windows.Win32.UI.WindowsAndMessaging.GUITHREADINFO),
+						};
+						HWND target = HWND.Null;
+						if (PInvoke.GetGUIThreadInfo(uiThreadId, ref gui) && !gui.hwndCapture.IsNull)
+						{
+							target = gui.hwndCapture;
+							lastCaptureHwnd = (nint)target.Value;
+						}
+
+						PInvoke.GetCursorPos(out var pt);
+						bool lbtn = (PInvoke.GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0;
+						bool ctrl = (PInvoke.GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0;
+						bool shift = (PInvoke.GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
+						bool esc = (PInvoke.GetAsyncKeyState(VK_ESCAPE) & 0x8000) != 0;
+
+						nuint wParam = (lbtn ? 0x0001u : 0u) | (shift ? 0x0004u : 0u) | (ctrl ? 0x0008u : 0u);
+						nint lParam = ((pt.Y & 0xFFFF) << 16) | (pt.X & 0xFFFF);
+
+						if (esc)
+						{
+							if (!target.IsNull)
+								PInvoke.PostMessage(target, WM_KEYDOWN, new WPARAM(VK_ESCAPE), default);
+							else
+								PInvoke.PostThreadMessage(uiThreadId, WM_KEYDOWN, new WPARAM(VK_ESCAPE), default);
+							Thread.Sleep(16);
+							continue;
+						}
+
+						if (!lbtn)
+						{
+							if (!target.IsNull)
+								PInvoke.PostMessage(target, WM_LBUTTONUP, default, new LPARAM(lParam));
+							else
+								PInvoke.PostThreadMessage(uiThreadId, WM_LBUTTONUP, default, new LPARAM(lParam));
+							fedUps++;
+							Thread.Sleep(16);
+							continue;
+						}
+
+						if (!sentInitial || pt.X != lastPt.X || pt.Y != lastPt.Y || wParam != lastWParam)
+						{
+							if (!target.IsNull)
+								PInvoke.PostMessage(target, WM_MOUSEMOVE, new WPARAM(wParam), new LPARAM(lParam));
+							else
+								PInvoke.PostThreadMessage(uiThreadId, WM_MOUSEMOVE, new WPARAM(wParam), new LPARAM(lParam));
+							sentInitial = true;
+							lastPt = pt;
+							lastWParam = wParam;
+							fedMoves++;
+						}
+
+						Thread.Sleep(8);
+					}
+				});
 
 				const Windows.Win32.System.Ole.DROPEFFECT allowedEffects =
 					Windows.Win32.System.Ole.DROPEFFECT.DROPEFFECT_COPY |
 					Windows.Win32.System.Ole.DROPEFFECT.DROPEFFECT_MOVE |
 					Windows.Win32.System.Ole.DROPEFFECT.DROPEFFECT_LINK;
-				var hr = PInvoke.SHDoDragDrop(HWND.Null, dataObject, null, allowedEffects, out var performedEffect);
-				App.Logger.LogInformation("ElevatedDrag: OleInit=0x{OleHr:X8}, SHDoDragDrop=0x{Hr:X8}, Effect={Effect}, Count={Count}", (uint)oleHr.Value, (uint)hr.Value, performedEffect, paths.Count);
+				HRESULT hr;
+				Windows.Win32.System.Ole.DROPEFFECT performedEffect;
+				try
+				{
+					hr = PInvoke.SHDoDragDrop(HWND.Null, dataObject, dropSource, allowedEffects, out performedEffect);
+				}
+				finally
+				{
+					feederCts.Cancel();
+					try { feederTask.Wait(200); } catch { }
+				}
+				sw.Stop();
+				App.Logger.LogDebug(
+					"ElevatedDrag: ElapsedMs={Ms}, MIP={Mip}, CapHwnd=0x{Cap:X}, Fed={Moves}/{Ups}, LBtnSync={Sync}, LBtnAsync={Async}, Img={Img}, OleInit=0x{OleHr:X8}, HR=0x{Hr:X8}, Effect={Effect}, QCount={Q}, FirstKey=0x{FK:X}, LastKey=0x{LK:X}, FbCount={Fb}, SeenFx=0x{Fx:X}, Count={Count}",
+					sw.ElapsedMilliseconds, mouseInPointer, lastCaptureHwnd, fedMoves, fedUps, lbtnSync, lbtnAsync, imgStatus, (uint)oleHr.Value, (uint)hr.Value, performedEffect,
+					dropSource.QueryCount, dropSource.FirstKeyState, dropSource.LastKeyState, dropSource.FeedbackCount, dropSource.SeenEffects, paths.Count);
 				return (uint)performedEffect;
 			}
 			finally
@@ -158,16 +258,34 @@ namespace Files.App.Utils.Shell
 			}
 		}
 
-		private static void AttachDragImage(IDataObject dataObject, IReadOnlyList<string> paths)
+		private static void CancelWindowPointerTree(HWND parent)
+		{
+			if (parent.IsNull)
+				return;
+
+			const uint WM_CANCELMODE = 0x001F;
+			PInvoke.SendMessage(parent, WM_CANCELMODE, default, default);
+			HWND child = HWND.Null;
+			while (true)
+			{
+				child = PInvoke.FindWindowEx(parent, child, (PCWSTR)null, (PCWSTR)null);
+				if (child.IsNull)
+					break;
+				CancelWindowPointerTree(child);
+			}
+		}
+
+		private static string AttachDragImage(IDataObject dataObject, IReadOnlyList<string> paths)
 		{
 			if (paths.Count == 0)
-				return;
+				return "empty";
 
 			try
 			{
 				var clsidDragDropHelper = new Guid("4657278A-411B-11d2-839A-00C04FD918D0");
-				if (PInvoke.CoCreateInstance(clsidDragDropHelper, null, CLSCTX.CLSCTX_INPROC_SERVER, out IDragSourceHelper2? helper).Failed || helper is null)
-					return;
+				var coHr = PInvoke.CoCreateInstance(clsidDragDropHelper, null, CLSCTX.CLSCTX_INPROC_SERVER, out IDragSourceHelper2? helper);
+				if (coHr.Failed || helper is null)
+					return $"coHr=0x{(uint)coHr.Value:X8}";
 
 				helper.SetFlags(1 /* DSH_ALLOWDROPDESCRIPTIONTEXT */);
 
@@ -184,7 +302,7 @@ namespace Files.App.Utils.Shell
 				}
 
 				if (infoRes == 0 || shfi.hIcon.IsNull)
-					return;
+					return "noIcon";
 
 				try
 				{
@@ -219,8 +337,13 @@ namespace Files.App.Utils.Shell
 						crColorKey = new COLORREF(0x00FF00FF),
 					};
 
-					if (helper.InitializeFromBitmap(sdi, dataObject).Failed)
+					var initHr = helper.InitializeFromBitmap(sdi, dataObject);
+					if (initHr.Failed)
+					{
 						PInvoke.DeleteObject(new Windows.Win32.Graphics.Gdi.HGDIOBJ(hBitmap.Value));
+						return $"initHr=0x{(uint)initHr.Value:X8}";
+					}
+					return "ok";
 				}
 				finally
 				{
@@ -229,7 +352,8 @@ namespace Files.App.Utils.Shell
 			}
 			catch (Exception ex)
 			{
-				App.Logger.LogDebug(ex, "AttachDragImage skipped.");
+				App.Logger.LogWarning(ex, "AttachDragImage failed.");
+				return $"ex:{ex.GetType().Name}";
 			}
 		}
 
@@ -485,6 +609,43 @@ namespace Files.App.Utils.Shell
 			}
 
 			result.ThrowOnFailure();
+		}
+	}
+
+	[GeneratedComClass]
+	internal sealed partial class ElevatedDropSource : Windows.Win32.System.Ole.IDropSource
+	{
+		public int QueryCount;
+		public int FeedbackCount;
+		public uint FirstKeyState;
+		public uint LastKeyState;
+		public uint SeenEffects;
+
+		[return: MarshalAs(UnmanagedType.Error)]
+		public HRESULT QueryContinueDrag(BOOL fEscapePressed, Windows.Win32.System.SystemServices.MODIFIERKEYS_FLAGS grfKeyState)
+		{
+			if (QueryCount == 0)
+				FirstKeyState = (uint)grfKeyState;
+			LastKeyState = (uint)grfKeyState;
+			QueryCount++;
+
+			if (fEscapePressed)
+				return new HRESULT(0x00040101); // DRAGDROP_S_CANCEL
+
+			bool lbuttonDown = grfKeyState.HasFlag(Windows.Win32.System.SystemServices.MODIFIERKEYS_FLAGS.MK_LBUTTON)
+				|| (PInvoke.GetAsyncKeyState(0x01 /* VK_LBUTTON */) & 0x8000) != 0;
+			if (!lbuttonDown)
+				return new HRESULT(0x00040100); // DRAGDROP_S_DROP
+
+			return HRESULT.S_OK;
+		}
+
+		[return: MarshalAs(UnmanagedType.Error)]
+		public HRESULT GiveFeedback(Windows.Win32.System.Ole.DROPEFFECT dwEffect)
+		{
+			FeedbackCount++;
+			SeenEffects |= (uint)dwEffect;
+			return new HRESULT(0x00040102); // DRAGDROP_S_USEDEFAULTCURSORS
 		}
 	}
 }

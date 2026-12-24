@@ -475,3 +475,7 @@ DestroyIcon
 RegisterDragDrop
 IDropTarget
 IDropTargetHelper
+GetGUIThreadInfo
+GUITHREADINFO
+PostThreadMessage
+IsMouseInPointerEnabled
