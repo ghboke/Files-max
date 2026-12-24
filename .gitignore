@@ -9,6 +9,7 @@ Files.App.SaveDialog*.dll
 Files.App.Launcher.exe
 **/UpdateSecrets.local.cs
 *.local.json
+*.local.ps1
 
 # User-specific files
 *.rsuser
