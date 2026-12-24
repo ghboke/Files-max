@@ -216,4 +216,44 @@
             <AppxPackagePayload Include="@(_FilesAppServerPackageFile)" TargetPath="Files.App.Server\%(RecursiveDir)%(Filename)%(Extension)" />
         </ItemGroup>
     </Target>
+
+    <Target Name="FilterUnpackagedPublishFiles" AfterTargets="ComputeFilesToPublish" BeforeTargets="CopyFilesToPublishDirectory" Condition="'$(UnpackagedBuild)' == 'true'">
+        <ItemGroup>
+            <!-- Exclude debug symbols and non-UI WinMD metadata (keep Microsoft.UI*.winmd for ApiInformation / XAML metadata lookups) -->
+            <_UnpackagedExclude Include="@(ResolvedFileToPublish)" Condition="'%(Extension)' == '.pdb' or
+                ('%(Extension)' == '.winmd' and !$([System.String]::Copy('%(Filename)').StartsWith('Microsoft.UI', StringComparison.OrdinalIgnoreCase)))" />
+            <!-- Exclude Copilot+ PC AI / NPU workloads and semantic search payloads unused in unpackaged mode -->
+            <_UnpackagedExclude Include="@(ResolvedFileToPublish)" Condition="$([System.String]::Copy('%(Filename)%(Extension)').StartsWith('workloads.', StringComparison.OrdinalIgnoreCase)) or
+                $([System.String]::Copy('%(Filename)').StartsWith('Microsoft.Windows.Workloads', StringComparison.OrdinalIgnoreCase)) or
+                $([System.String]::Copy('%(Filename)').StartsWith('Microsoft.Windows.AI.', StringComparison.OrdinalIgnoreCase)) or
+                $([System.String]::Copy('%(Filename)').StartsWith('Microsoft.Windows.Internal.AI.', StringComparison.OrdinalIgnoreCase)) or
+                $([System.String]::Copy('%(Filename)').StartsWith('Microsoft.Windows.Search', StringComparison.OrdinalIgnoreCase)) or
+                $([System.String]::Copy('%(Filename)').StartsWith('Microsoft.Windows.SemanticSearch', StringComparison.OrdinalIgnoreCase)) or
+                $([System.String]::Copy('%(Filename)').StartsWith('Microsoft.Windows.Internal.SemanticSearch', StringComparison.OrdinalIgnoreCase)) or
+                $([System.String]::Copy('%(Filename)').StartsWith('Microsoft.Asg.SemanticIndex.', StringComparison.OrdinalIgnoreCase)) or
+                $([System.String]::Copy('%(Filename)').StartsWith('Microsoft.Windows.Vision', StringComparison.OrdinalIgnoreCase)) or
+                $([System.String]::Copy('%(Filename)').StartsWith('Microsoft.Windows.Internal.Vision', StringComparison.OrdinalIgnoreCase)) or
+                $([System.String]::Copy('%(Filename)').StartsWith('Microsoft.Windows.ImageCreation', StringComparison.OrdinalIgnoreCase)) or
+                $([System.String]::Copy('%(Filename)').StartsWith('Microsoft.Windows.Internal.ImageCreation', StringComparison.OrdinalIgnoreCase)) or
+                $([System.String]::Copy('%(Filename)').StartsWith('Microsoft.Graphics.Imaging', StringComparison.OrdinalIgnoreCase)) or
+                $([System.String]::Copy('%(Filename)').StartsWith('Microsoft.Graphics.Internal.Imaging', StringComparison.OrdinalIgnoreCase)) or
+                '%(Filename)%(Extension)' == 'PerceptiveStreaming.dll' or
+                '%(Filename)%(Extension)' == 'NPUDetect.dll'" />
+            <!-- Exclude packaged-only / designer-only binaries -->
+            <_UnpackagedExclude Include="@(ResolvedFileToPublish)" Condition="'%(Filename)%(Extension)' == 'Microsoft.WindowsAppRuntime.Bootstrap.dll' or
+                '%(Filename)%(Extension)' == 'Microsoft.UI.Designer.dll' or
+                '%(Filename)%(Extension)' == 'PushNotificationsLongRunningTask.ProxyStub.dll' or
+                '%(Filename)%(Extension)' == 'Microsoft.Windows.ApplicationModel.Background.UniversalBGTask.dll'" />
+            <!-- Keep only zh-CN, zh-TW, and en-us WinUI MUI folders -->
+            <_UnpackagedExclude Include="@(ResolvedFileToPublish)" Condition="'%(Extension)' == '.mui' and
+                !$([System.String]::Copy('%(RelativePath)').StartsWith('zh-CN\', StringComparison.OrdinalIgnoreCase)) and
+                !$([System.String]::Copy('%(RelativePath)').StartsWith('zh-TW\', StringComparison.OrdinalIgnoreCase)) and
+                !$([System.String]::Copy('%(RelativePath)').StartsWith('en-us\', StringComparison.OrdinalIgnoreCase))" />
+            <!-- Keep only Dev Logo.ico and SplashScreen assets under Assets\AppTiles -->
+            <_UnpackagedExclude Include="@(ResolvedFileToPublish)" Condition="$([System.String]::Copy('%(RelativePath)').StartsWith('Assets\AppTiles\', StringComparison.OrdinalIgnoreCase)) and
+                '%(RelativePath)' != 'Assets\AppTiles\Dev\Logo.ico' and
+                !$([System.String]::Copy('%(RelativePath)').StartsWith('Assets\AppTiles\Dev\SplashScreen', StringComparison.OrdinalIgnoreCase))" />
+            <ResolvedFileToPublish Remove="@(_UnpackagedExclude)" />
+        </ItemGroup>
+    </Target>
 </Project>
