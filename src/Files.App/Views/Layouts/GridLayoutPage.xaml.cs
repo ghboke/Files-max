@@ -270,37 +270,24 @@ namespace Files.App.Views.Layouts
 			if (!string.IsNullOrEmpty(anchorItemPath) && ParentShellPageInstance?.ShellViewModel is { } svm)
 				anchorItem = svm.FilesAndFolders.FirstOrDefault(x => string.Equals(x.ItemPath, anchorItemPath, StringComparison.OrdinalIgnoreCase));
 
-			var version = ++_scrollRestoreVersion;
-
-			void ApplyRestore()
+			if (anchorItem is not null)
 			{
-				if (_scrollRestoreVersion != version || ContentScroller is not { } s)
-					return;
-
-				if (anchorItem is not null)
-				{
-					FileList.ScrollIntoView(anchorItem, ScrollIntoViewAlignment.Leading);
-					FileList.UpdateLayout();
-
-					if (FileList.ContainerFromItem(anchorItem) is FrameworkElement container)
-					{
-						var currentY = container.TransformToVisual(s).TransformPoint(default).Y;
-						var delta = currentY - anchorViewportY;
-						var targetOffset = Math.Clamp(s.VerticalOffset + delta, 0, s.ScrollableHeight);
-						s.ChangeView(null, targetOffset, null, true);
-						return;
-					}
-				}
-
+				FileList.ScrollIntoView(anchorItem, ScrollIntoViewAlignment.Leading);
 				FileList.UpdateLayout();
-				var clamped = Math.Clamp(fallbackOffset, 0, s.ScrollableHeight);
-				s.ChangeView(null, clamped, null, true);
+
+				if (FileList.ContainerFromItem(anchorItem) is FrameworkElement container)
+				{
+					var currentY = container.TransformToVisual(scroller).TransformPoint(default).Y;
+					var delta = currentY - anchorViewportY;
+					var targetOffset = Math.Clamp(scroller.VerticalOffset + delta, 0, scroller.ScrollableHeight);
+					scroller.ChangeView(null, targetOffset, null, true);
+					return true;
+				}
 			}
 
-			ApplyRestore();
-			DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Normal, ApplyRestore);
-			DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, ApplyRestore);
-
+			FileList.UpdateLayout();
+			var clamped = Math.Clamp(fallbackOffset, 0, scroller.ScrollableHeight);
+			scroller.ChangeView(null, clamped, null, true);
 			return true;
 		}
 

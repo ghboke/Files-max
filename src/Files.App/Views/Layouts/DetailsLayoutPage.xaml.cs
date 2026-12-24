@@ -204,42 +204,41 @@ namespace Files.App.Views.Layouts
 			var version = ++_scrollRestoreVersion;
 			_isRestoringScroll = true;
 
-			void ApplyRestore()
+			if (anchorItem is not null)
 			{
-				if (_scrollRestoreVersion != version || ContentScroller is not { } s)
-					return;
-
-				if (anchorItem is not null)
-				{
-					FileList.ScrollIntoView(anchorItem, ScrollIntoViewAlignment.Leading);
-					FileList.UpdateLayout();
-
-					if (FileList.ContainerFromItem(anchorItem) is FrameworkElement container)
-					{
-						var currentY = container.TransformToVisual(s).TransformPoint(default).Y;
-						var delta = currentY - anchorViewportY;
-						var targetOffset = Math.Clamp(s.VerticalOffset + delta, 0, s.ScrollableHeight);
-						s.ChangeView(null, targetOffset, null, true);
-						ShellViewModel.LogPerf($"[ScrollRestore-Anchor] anchor={anchorItem.ItemNameRaw} savedY={anchorViewportY:F1} curY={currentY:F1} targetOffset={targetOffset:F1} actual={s.VerticalOffset:F1}");
-						return;
-					}
-				}
-
+				FileList.ScrollIntoView(anchorItem, ScrollIntoViewAlignment.Leading);
 				FileList.UpdateLayout();
-				var clamped = Math.Clamp(fallbackOffset, 0, s.ScrollableHeight);
-				s.ChangeView(null, clamped, null, true);
-				ShellViewModel.LogPerf($"[ScrollRestore-Fallback] target={fallbackOffset:F1} clamped={clamped:F1} scrollable={s.ScrollableHeight:F1} actual={s.VerticalOffset:F1}");
+
+				if (FileList.ContainerFromItem(anchorItem) is FrameworkElement container)
+				{
+					var currentY = container.TransformToVisual(scroller).TransformPoint(default).Y;
+					var delta = currentY - anchorViewportY;
+					var targetOffset = Math.Clamp(scroller.VerticalOffset + delta, 0, scroller.ScrollableHeight);
+					scroller.ChangeView(null, targetOffset, null, true);
+					ShellViewModel.LogPerf($"[ScrollRestore-Once] anchor={anchorItem.ItemNameRaw} savedY={anchorViewportY:F1} curY={currentY:F1} targetOffset={targetOffset:F1}");
+				}
+				else
+				{
+					var clamped = Math.Clamp(fallbackOffset, 0, scroller.ScrollableHeight);
+					scroller.ChangeView(null, clamped, null, true);
+				}
+			}
+			else
+			{
+				FileList.UpdateLayout();
+				var clamped = Math.Clamp(fallbackOffset, 0, scroller.ScrollableHeight);
+				scroller.ChangeView(null, clamped, null, true);
 			}
 
-			ApplyRestore();
-
-			// Re-apply after SetSelectedItemsOnNavigation / FocusActivePane / virtualizing panel measure completes
-			DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Normal, ApplyRestore);
+			// Keep BringIntoView suppression active until post-load FocusActivePane finishes, then release without re-scrolling
 			DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
 			{
-				ApplyRestore();
 				if (_scrollRestoreVersion == version)
+				{
 					_isRestoringScroll = false;
+					if (ContentScroller is { } s)
+						ShellViewModel.LogPerf($"[ScrollRestore-Settled] finalOffset={s.VerticalOffset:F1}");
+				}
 			});
 
 			return true;
