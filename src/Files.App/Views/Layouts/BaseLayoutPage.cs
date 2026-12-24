@@ -1445,7 +1445,8 @@ namespace Files.App.Views.Layouts
 				UpdateItemToolTip(container, listedItem.ItemTooltipText);
 				InitializeDrag(container, listedItem);
 
-				if (listedItem.PreloadedIconData is not null && listedItem.FileImage is null)
+				if (listedItem.FileImage is null &&
+					(listedItem.PreloadedIconData is not null || (listedItem.ItemPath is not null && DriveHelpers.IsNetworkPath(listedItem.ItemPath))))
 					EnqueueItemLoad(container, listedItem, shellViewModel => shellViewModel.ApplyCachedThumbnailOrPreloadedIconAsync(listedItem));
 
 				if (!listedItem.ItemPropertiesInitialized)

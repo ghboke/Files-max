@@ -1,6 +1,7 @@
 // Copyright (c) Files Community
 // Licensed under the MIT License.
 
+using Microsoft.Extensions.Logging;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using System.IO;
@@ -126,20 +127,27 @@ namespace Files.App.Helpers
 			try
 			{
 				using var stream = new InMemoryRandomAccessStream();
-				var bytes = Encoding.UTF8.GetBytes(svgMarkup);
-				await stream.AsStreamForWrite().WriteAsync(bytes);
+				using (var writer = new DataWriter(stream))
+				{
+					writer.WriteBytes(Encoding.UTF8.GetBytes(svgMarkup));
+					await writer.StoreAsync();
+					await writer.FlushAsync();
+					writer.DetachStream();
+				}
 				stream.Seek(0);
-				await target.SetSourceAsync(stream);
+				var status = await target.SetSourceAsync(stream);
+				if (status != SvgImageSourceLoadStatus.Success)
+					App.Logger.LogWarning("GenericFileIconProvider failed to load SVG icon: {Status}", status);
 			}
-			catch
+			catch (Exception ex)
 			{
-				// Best-effort SVG icon decode
+				App.Logger.LogWarning(ex, "GenericFileIconProvider failed to decode SVG icon.");
 			}
 		}
 
 		private static string DocWrap(string uid, string c1, string c2, string inner) =>
 			$"""
-			<svg viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg">
+			<svg width="32" height="32" viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg">
 			  <defs>
 			    <linearGradient id="p{uid}" x1="0" y1="0" x2="0" y2="1">
 			      <stop offset="0%" stop-color="#FFFFFF"/><stop offset="100%" stop-color="#E7EEF6"/>
@@ -157,7 +165,7 @@ namespace Files.App.Helpers
 		private static string GetSvgMarkup(string category) => category switch
 		{
 			"folder" => """
-				<svg viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg">
+				<svg width="32" height="32" viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg">
 				  <defs>
 				    <linearGradient id="w11fb" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#FFD86B"/><stop offset="100%" stop-color="#E59800"/></linearGradient>
 				    <linearGradient id="w11ff" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#FFE794"/><stop offset="55%" stop-color="#FFCA3A"/><stop offset="100%" stop-color="#F2A900"/></linearGradient>
@@ -176,7 +184,7 @@ namespace Files.App.Helpers
 				"""),
 
 			"exe" => """
-				<svg viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg">
+				<svg width="32" height="32" viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg">
 				  <defs>
 				    <linearGradient id="w11ex1" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#4CC2FF"/><stop offset="100%" stop-color="#0067C0"/></linearGradient>
 				    <linearGradient id="w11ex2" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#FFFFFF"/><stop offset="100%" stop-color="#E5EDF5"/></linearGradient>
@@ -192,7 +200,7 @@ namespace Files.App.Helpers
 				""",
 
 			"script" => """
-				<svg viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg">
+				<svg width="32" height="32" viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg">
 				  <defs><linearGradient id="w11sc" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#334155"/><stop offset="100%" stop-color="#0F172A"/></linearGradient></defs>
 				  <rect x="2.5" y="4.5" width="27" height="23" rx="3.5" fill="url(#w11sc)" stroke="#475569" stroke-width="1"/>
 				  <path d="M2.5 8A3.5 3.5 0 0 1 6 4.5h20A3.5 3.5 0 0 1 29.5 8v2.5h-27V8Z" fill="#475569"/>
@@ -207,7 +215,7 @@ namespace Files.App.Helpers
 				"""),
 
 			"archive" => """
-				<svg viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg">
+				<svg width="32" height="32" viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg">
 				  <defs><linearGradient id="w11ar" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#FFE082"/><stop offset="100%" stop-color="#E09100"/></linearGradient></defs>
 				  <path d="M3 7.5A2.5 2.5 0 0 1 5.5 5h6.2c.7 0 1.37.28 1.86.78L15.3 7.5H26.5A2.5 2.5 0 0 1 29 10v15.5A2.5 2.5 0 0 1 26.5 28h-21A2.5 2.5 0 0 1 3 25.5v-18Z" fill="url(#w11ar)"/>
 				  <rect x="13.5" y="7.5" width="5" height="20.5" fill="#7A4F01" fill-opacity="0.28"/>
@@ -221,7 +229,7 @@ namespace Files.App.Helpers
 				""",
 
 			"iso" => """
-				<svg viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg">
+				<svg width="32" height="32" viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg">
 				  <defs>
 				    <linearGradient id="w11iso" x1="0" y1="0" x2="1" y2="1">
 				      <stop offset="0%" stop-color="#E0F2FE"/><stop offset="45%" stop-color="#93C5FD"/><stop offset="75%" stop-color="#C4B5FD"/><stop offset="100%" stop-color="#E2E8F0"/>
@@ -332,7 +340,7 @@ namespace Files.App.Helpers
 				"""),
 
 			"ebook" => """
-				<svg viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg">
+				<svg width="32" height="32" viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg">
 				  <defs><linearGradient id="w11eb" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#34D399"/><stop offset="100%" stop-color="#047857"/></linearGradient></defs>
 				  <rect x="6" y="3" width="20" height="26" rx="3" fill="url(#w11eb)"/>
 				  <rect x="6" y="3" width="4.5" height="26" rx="1.5" fill="#065F46"/>
