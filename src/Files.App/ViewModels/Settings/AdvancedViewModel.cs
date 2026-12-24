@@ -86,19 +86,34 @@ namespace Files.App.ViewModels.Settings
 			var dataPath = Environment.ExpandEnvironmentVariables("%LocalAppData%\\Files");
 			if (IsSetAsDefaultFileManager)
 			{
-				var sourcePath = Path.Combine(destFolder, "*");
-				var branchPath = Path.Combine(dataPath, "Branch.txt");
-				var command = $"-command \"New-Item -Force -Path {Win32Helper.ToPowerShellStringLiteral(dataPath)} -ItemType Directory; Copy-Item -Filter *.* -Path {Win32Helper.ToPowerShellStringLiteral(sourcePath)} -Recurse -Force -Destination {Win32Helper.ToPowerShellStringLiteral(dataPath)}; 'files-max' | Out-File -Encoding utf8 -Force -FilePath {Win32Helper.ToPowerShellStringLiteral(branchPath)}\"";
-				if (!await Win32Helper.RunPowershellCommandAsync(command, PowerShellExecutionOptions.Hidden))
+				try
 				{
-					// Error copying files
+					Directory.CreateDirectory(dataPath);
+					foreach (var file in Directory.GetFiles(destFolder))
+						File.Copy(file, Path.Combine(dataPath, Path.GetFileName(file)), true);
+
+					File.WriteAllText(Path.Combine(dataPath, "Branch.txt"), "files-max", new System.Text.UTF8Encoding(false));
+					if (!AppRuntimeCompat.IsPackaged && !string.IsNullOrWhiteSpace(Environment.ProcessPath))
+						File.WriteAllText(Path.Combine(dataPath, "ExecutablePath.txt"), Environment.ProcessPath, new System.Text.UTF8Encoding(false));
+				}
+				catch (Exception ex)
+				{
+					App.Logger.LogWarning(ex, "Failed to deploy Files.App.Launcher to %LocalAppData%\\Files.");
 					await DetectResult();
 					return;
 				}
 			}
 			else
 			{
-				await Win32Helper.RunPowershellCommandAsync($"-command \"Remove-Item -LiteralPath {Win32Helper.ToPowerShellStringLiteral(dataPath)} -Recurse -Force\"", PowerShellExecutionOptions.Hidden);
+				foreach (var knownFile in new[] { "Files.App.Launcher.exe", "SetFilesAsDefault.reg", "UnsetFilesAsDefault.reg", "Branch.txt", "ExecutablePath.txt" })
+				{
+					var target = Path.Combine(dataPath, knownFile);
+					SafetyExtensions.IgnoreExceptions(() =>
+					{
+						if (File.Exists(target))
+							File.Delete(target);
+					}, App.Logger);
+				}
 			}
 
 			try
@@ -445,7 +460,26 @@ namespace Files.App.ViewModels.Settings
 			if (state != OpenOnWindowsStartup)
 			{
 				if (!AppRuntimeCompat.IsPackaged)
+				{
+					try
+					{
+						using var runKey = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run", writable: true);
+						if (runKey is not null)
+						{
+							if (OpenOnWindowsStartup && !string.IsNullOrWhiteSpace(Environment.ProcessPath))
+								runKey.SetValue("FilesMax", $"\"{Environment.ProcessPath}\"");
+							else
+								runKey.DeleteValue("FilesMax", throwOnMissingValue: false);
+						}
+					}
+					catch (Exception ex)
+					{
+						App.Logger?.LogWarning(ex, "Failed to update Windows startup registry entry.");
+					}
+
+					await DetectOpenFilesAtStartupAsync();
 					return;
+				}
 
 				try
 				{
@@ -495,7 +529,18 @@ namespace Files.App.ViewModels.Settings
 		public async Task<StartupTaskState> ReadState()
 		{
 			if (!AppRuntimeCompat.IsPackaged)
-				return StartupTaskState.DisabledByPolicy;
+			{
+				try
+				{
+					using var runKey = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run", writable: false);
+					var existing = runKey?.GetValue("FilesMax") as string;
+					return !string.IsNullOrWhiteSpace(existing) ? StartupTaskState.Enabled : StartupTaskState.Disabled;
+				}
+				catch
+				{
+					return StartupTaskState.Disabled;
+				}
+			}
 
 			try
 			{

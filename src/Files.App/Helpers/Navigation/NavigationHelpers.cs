@@ -466,6 +466,21 @@ namespace Files.App.Helpers
 			{
 				var psi = new ProcessStartInfo(Environment.ProcessPath) { UseShellExecute = true };
 				psi.ArgumentList.Add("-NewWindow");
+				try
+				{
+					var navParam = TabBarItemParameter.Deserialize(tabArgs).NavigationParameter;
+					var targetPath = navParam switch
+					{
+						PaneNavigationArguments paneArgs => paneArgs.LeftPaneNavPathParam,
+						string path => path,
+						_ => null,
+					};
+					if (!string.IsNullOrWhiteSpace(targetPath))
+						psi.ArgumentList.Add(targetPath);
+				}
+				catch
+				{
+				}
 				return Task.FromResult(Process.Start(psi) is not null);
 			}
 

@@ -140,7 +140,7 @@ namespace Files.App.ViewModels
 		{
 			get
 			{
-				if (!canShowPrompts || hasShownReviewPrompt)
+				if (!AppRuntimeCompat.IsPackaged || !canShowPrompts || hasShownReviewPrompt)
 					return false;
 
 				var isTargetEnvironment = AppLifecycleHelper.AppEnvironment is AppEnvironment.StoreStable or AppEnvironment.StorePreview;
@@ -159,7 +159,7 @@ namespace Files.App.ViewModels
 		{
 			get
 			{
-				if (!canShowPrompts || hasShownSponsorPrompt)
+				if (!AppRuntimeCompat.IsPackaged || !canShowPrompts || hasShownSponsorPrompt)
 					return false;
 
 				var isTargetEnvironment = AppLifecycleHelper.AppEnvironment is AppEnvironment.Dev or AppEnvironment.SideloadStable or AppEnvironment.SideloadPreview;

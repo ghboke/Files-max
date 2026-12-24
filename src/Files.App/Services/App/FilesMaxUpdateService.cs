@@ -120,7 +120,37 @@ namespace Files.App.Services
 			=> Task.CompletedTask;
 
 		public Task CheckAndUpdateFilesLauncherAsync()
-			=> Task.CompletedTask;
+		{
+			if (AppRuntimeCompat.IsPackaged)
+				return Task.CompletedTask;
+
+			return Task.Run(() =>
+			{
+				try
+				{
+					var dataPath = Environment.ExpandEnvironmentVariables("%LocalAppData%\\Files");
+					var deployedLauncher = System.IO.Path.Combine(dataPath, "Files.App.Launcher.exe");
+					if (!System.IO.File.Exists(deployedLauncher))
+						return;
+
+					var bundledLauncher = System.IO.Path.Combine(AppRuntimeCompat.InstalledPath, "Assets", "FilesOpenDialog", "Files.App.Launcher.exe");
+					if (System.IO.File.Exists(bundledLauncher))
+					{
+						var srcInfo = new System.IO.FileInfo(bundledLauncher);
+						var dstInfo = new System.IO.FileInfo(deployedLauncher);
+						if (srcInfo.Length != dstInfo.Length || srcInfo.LastWriteTimeUtc > dstInfo.LastWriteTimeUtc)
+							System.IO.File.Copy(bundledLauncher, deployedLauncher, true);
+					}
+
+					if (!string.IsNullOrWhiteSpace(Environment.ProcessPath))
+						System.IO.File.WriteAllText(System.IO.Path.Combine(dataPath, "ExecutablePath.txt"), Environment.ProcessPath, new System.Text.UTF8Encoding(false));
+				}
+				catch (Exception ex)
+				{
+					App.Logger.LogDebug(ex, "Failed to refresh standalone Files.App.Launcher.");
+				}
+			});
+		}
 
 		public Task DownloadMandatoryUpdatesAsync()
 			=> IsForceUpdate && IsUpdateAvailable ? DownloadUpdatesAsync() : Task.CompletedTask;

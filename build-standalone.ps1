@@ -52,6 +52,29 @@ if ([string]::IsNullOrWhiteSpace($vsPath)) {
 Import-Module (Join-Path $vsPath 'Common7\Tools\Microsoft.VisualStudio.DevShell.dll')
 Enter-VsDevShell -VsInstallPath $vsPath -SkipAutomaticLocation -DevCmdArguments "-arch=$Platform -host_arch=x64" | Out-Null
 
+# 2.5 Rebuild Files.App.Launcher.exe (C++) so standalone default file manager always ships the latest launcher
+Write-Host "[Build] Building Files.App.Launcher.exe ($Configuration $Platform)..."
+$wilPkg = Get-ChildItem "$env:USERPROFILE\.nuget\packages\microsoft.windows.implementationlibrary" -ErrorAction SilentlyContinue | Sort-Object Name -Descending | Select-Object -First 1
+if (-not $wilPkg) {
+    throw "Microsoft.Windows.ImplementationLibrary NuGet package not found in cache."
+}
+$winSdkVer = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\Include" | Sort-Object Name -Descending | Select-Object -First 1 -ExpandProperty Name
+$wilInc = Join-Path $wilPkg.FullName 'include'
+$cppwinrtInc = "${env:ProgramFiles(x86)}\Windows Kits\10\Include\$winSdkVer\cppwinrt"
+$launcherOutDir = Join-Path $repoRoot "artifacts\$Configuration\$Platform\Files.App.Launcher"
+New-Item -ItemType Directory -Force -Path $launcherOutDir | Out-Null
+$launcherExe = Join-Path $launcherOutDir 'Files.App.Launcher.exe'
+
+cl.exe /nologo /utf-8 /std:c++20 /O2 /MT /EHsc /W3 /DUNICODE /D_UNICODE /DNDEBUG /D_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS `
+    /I"$wilInc" /I"$cppwinrtInc" /I"$(Join-Path $repoRoot 'src\Files.App.Launcher')" `
+    "$(Join-Path $repoRoot 'src\Files.App.Launcher\FilesLauncher.cpp')" `
+    "$(Join-Path $repoRoot 'src\Files.App.Launcher\OpenInFolder.cpp')" `
+    /Fo"$launcherOutDir\\" /Fe"$launcherExe" `
+    /link /SUBSYSTEM:WINDOWS /OPT:REF /OPT:ICF shell32.lib advapi32.lib ole32.lib oleaut32.lib propsys.lib user32.lib uuid.lib dwmapi.lib windowsapp.lib
+if ($LASTEXITCODE -ne 0) { throw "Files.App.Launcher build failed ($LASTEXITCODE)" }
+
+Copy-Item $launcherExe (Join-Path $repoRoot 'src\Files.App\Assets\FilesOpenDialog\Files.App.Launcher.exe') -Force
+
 # 3. Publish standalone unpackaged NativeAOT EXE (WindowsAppSDKSelfContained=true)
 Write-Host "[Build] Publishing standalone unpackaged Files.exe ($Configuration $Platform)..."
 New-Item -ItemType Directory -Force -Path $OutputDir | Out-Null

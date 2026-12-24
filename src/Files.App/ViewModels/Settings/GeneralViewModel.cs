@@ -175,7 +175,16 @@ namespace Files.App.ViewModels.Settings
 			AppLifecycleHelper.SaveSessionTabs();
 
 			// Launches a new instance of Files
-			await Launcher.LaunchUriAsync(new Uri("files-max:"));
+			if (AppRuntimeCompat.IsPackaged)
+			{
+				await Launcher.LaunchUriAsync(new Uri("files-max:"));
+			}
+			else if (!string.IsNullOrEmpty(Environment.ProcessPath))
+			{
+				var psi = new System.Diagnostics.ProcessStartInfo(Environment.ProcessPath) { UseShellExecute = true };
+				psi.ArgumentList.Add("-NewWindow");
+				System.Diagnostics.Process.Start(psi);
+			}
 
 			// Closes the current instance
 			Environment.Exit(0);

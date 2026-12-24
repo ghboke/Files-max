@@ -9,6 +9,9 @@
         <TargetFramework>$(WindowsTargetFramework)</TargetFramework>
         <OutputType>WinExe</OutputType>
         <AssemblyName>Files</AssemblyName>
+        <Product>Files Max</Product>
+        <Company>果核剥壳</Company>
+        <AssemblyTitle>Files Max</AssemblyTitle>
         <Version>1.0.0</Version>
         <AssemblyVersion>1.0.0.0</AssemblyVersion>
         <FileVersion>1.0.0.0</FileVersion>

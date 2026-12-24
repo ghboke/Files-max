@@ -31,6 +31,9 @@ bool OpenInExistingShellWindow(const TCHAR* folderPath);
 bool IsLaunchedByExplorer();
 void WaitForProtocolActivation(HANDLE hProcess);
 void RunFileExplorer(const TCHAR* openDirectory);
+bool ResolveFilesTarget(std::wstring& targetExe, bool& isMsix);
+bool ReadTrimmedUtf8File(const wchar_t* filePath, std::wstring& out);
+bool ReadInstalledExeFromRegistry(std::wstring& out);
 size_t strifind(const std::wstring& strHaystack, const std::wstring& strNeedle);
 bool comparei(std::wstring stringA, std::wstring stringB);
 std::string wstring_to_utf8_hex(const std::wstring& input);
@@ -69,31 +72,25 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 
 	LocalFree(szArglist);
 
-	WCHAR szBuf[MAX_PATH];
-	ExpandEnvironmentStringsW(L"%LOCALAPPDATA%\\Microsoft\\WindowsApps\\files-max.exe", szBuf, MAX_PATH - 1);
-	std::wcout << szBuf << std::endl;
-	if (_waccess(szBuf, 0) == -1)
+	std::wstring targetExe;
+	bool isMsix = false;
+	if (!ResolveFilesTarget(targetExe, isMsix))
 	{
-		std::cout << "Files has been uninstalled" << std::endl;
+		std::cout << "Files Max has been uninstalled" << std::endl;
 
-		MessageBox(
+		MessageBoxW(
 			NULL,
-			(LPCWSTR)L"Files has been uninstalled. Restoring File Explorer.",
-			(LPCWSTR)L"Files",
-			(UINT)(MB_OK)
+			L"Files Max \u5DF2\u88AB\u5378\u8F7D\uFF0C\u6B63\u5728\u6062\u590D\u7CFB\u7EDF\u6587\u4EF6\u8D44\u6E90\u7BA1\u7406\u5668\u3002",
+			L"Files Max",
+			MB_OK
 		);
 
-		// Uninstall launcher
+		// Restore File Explorer in registry
 		TCHAR szCmd[MAX_PATH];
 		swprintf(szCmd, _countof(szCmd) - 1, L"/c reg.exe import \"%s\"", L"%LocalAppData%\\Files\\UnsetFilesAsDefault.reg");
-		if (((int)ShellExecute(0, L"runas", L"cmd.exe", szCmd, 0, SW_HIDE) > 32))
+		if (((int)(INT_PTR)ShellExecuteW(0, L"runas", L"cmd.exe", szCmd, 0, SW_HIDE) > 32))
 		{
 			std::cout << "Launcher unset as default" << std::endl;
-			swprintf(szCmd, _countof(szCmd) - 1, L"-command \"Start-Sleep -Seconds 5; $lfp = [System.Environment]::ExpandEnvironmentVariables('%%LocalAppData%%\\Files'); Remove-Item -Path $lfp -Recurse -Force\"");
-			if ((int)ShellExecute(0, 0, L"powershell.exe", szCmd, 0, SW_HIDE) > 32)
-			{
-				std::cout << "Launcher uninstalled" << std::endl;
-			}
 		}
 
 		// Run explorer
@@ -104,6 +101,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 
 		return 0;
 	}
+	std::wcout << targetExe << std::endl;
 
 	if (withArgs)
 	{
@@ -165,23 +163,33 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 
 		auto launchFiles = [&](const wchar_t* verb, const std::wstring& target, bool waitForActivation) -> bool
 		{
-			TCHAR args[1024];
-			swprintf(args, _countof(args) - 1, L"\"%s\" %s \"%s\"", szBuf, verb, target.c_str());
-
-			std::wstring uriWithArgs = L"files-max:?cmd=" + str2wstr(wstring_to_utf8_hex(args));
-
-			std::wcout << L"Invoking: " << args << L" = " << uriWithArgs << std::endl;
-
 			SHELLEXECUTEINFO ShExecInfo = { 0 };
 			ShExecInfo.cbSize = sizeof(SHELLEXECUTEINFO);
 			ShExecInfo.fMask = SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI | SEE_MASK_NOCLOSEPROCESS;
-			ShExecInfo.lpFile = uriWithArgs.c_str();
 			ShExecInfo.lpDirectory = openDirectory;
 			ShExecInfo.nShow = SW_SHOW;
 
+			std::wstring uriWithArgs;
+			std::wstring paramStr;
+			if (isMsix)
+			{
+				TCHAR args[1024];
+				swprintf(args, _countof(args) - 1, L"\"%s\" %s \"%s\"", targetExe.c_str(), verb, target.c_str());
+				uriWithArgs = L"files-max:?cmd=" + str2wstr(wstring_to_utf8_hex(args));
+				std::wcout << L"Invoking: " << args << L" = " << uriWithArgs << std::endl;
+				ShExecInfo.lpFile = uriWithArgs.c_str();
+			}
+			else
+			{
+				paramStr = std::wstring(verb) + L" \"" + target + L"\"";
+				std::wcout << L"Invoking standalone: " << targetExe << L" " << paramStr << std::endl;
+				ShExecInfo.lpFile = targetExe.c_str();
+				ShExecInfo.lpParameters = paramStr.c_str();
+			}
+
 			if (!ShellExecuteEx(&ShExecInfo))
 			{
-				std::wcout << L"Protocol error: " << GetLastError() << std::endl;
+				std::wcout << L"Launch error: " << GetLastError() << std::endl;
 				return false;
 			}
 
@@ -255,17 +263,12 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 		SHELLEXECUTEINFO ShExecInfo = { 0 };
 		ShExecInfo.cbSize = sizeof(SHELLEXECUTEINFO);
 		ShExecInfo.fMask = SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI | SEE_MASK_NOCLOSEPROCESS;
-		ShExecInfo.lpFile = L"files-max:";
+		ShExecInfo.lpFile = isMsix ? L"files-max:" : targetExe.c_str();
 		ShExecInfo.nShow = SW_SHOW;
 
 		if (!ShellExecuteEx(&ShExecInfo))
 		{
-			std::wcout << L"Protocol error: " << GetLastError() << std::endl;
-			//ShExecInfo.lpFile = L"files-max.exe";
-			//if (!ShellExecuteEx(&ShExecInfo))
-			//{
-				//std::wcout << L"Command line error: " << GetLastError() << std::endl;
-			//}
+			std::wcout << L"Launch error: " << GetLastError() << std::endl;
 		}
 		else
 		{
@@ -577,4 +580,111 @@ bool OpenInExistingShellWindow(const TCHAR* folderPath)
 		RunFileExplorer(openDirectory.c_str());
 
 	return opened || mustOpenInExplorer;
+}
+
+bool ReadTrimmedUtf8File(const wchar_t* filePath, std::wstring& out)
+{
+	HANDLE hFile = CreateFileW(filePath, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+	if (hFile == INVALID_HANDLE_VALUE)
+		return false;
+
+	char buffer[4096];
+	DWORD bytesRead = 0;
+	BOOL ok = ReadFile(hFile, buffer, sizeof(buffer) - 1, &bytesRead, NULL);
+	CloseHandle(hFile);
+	if (!ok || bytesRead == 0)
+		return false;
+
+	buffer[bytesRead] = '\0';
+	const char* start = buffer;
+	if (bytesRead >= 3 && (unsigned char)start[0] == 0xEF && (unsigned char)start[1] == 0xBB && (unsigned char)start[2] == 0xBF)
+		start += 3;
+
+	int needed = MultiByteToWideChar(CP_UTF8, 0, start, -1, NULL, 0);
+	if (needed <= 1)
+		return false;
+
+	std::wstring text(needed - 1, L'\0');
+	if (MultiByteToWideChar(CP_UTF8, 0, start, -1, &text[0], needed) == 0)
+		return false;
+
+	auto isTrimChar = [](wchar_t ch) { return ch == L' ' || ch == L'\t' || ch == L'\r' || ch == L'\n' || ch == L'"'; };
+	while (!text.empty() && isTrimChar(text.front()))
+		text.erase(text.begin());
+	while (!text.empty() && isTrimChar(text.back()))
+		text.pop_back();
+
+	if (text.empty())
+		return false;
+
+	out = text;
+	return true;
+}
+
+bool ReadInstalledExeFromRegistry(std::wstring& out)
+{
+	HKEY hKey = NULL;
+	if (RegOpenKeyExW(
+		HKEY_LOCAL_MACHINE,
+		L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\FilesMax",
+		0,
+		KEY_READ | KEY_WOW64_64KEY,
+		&hKey) != ERROR_SUCCESS)
+	{
+		return false;
+	}
+
+	WCHAR installDir[MAX_PATH] = { 0 };
+	DWORD size = sizeof(installDir);
+	DWORD type = 0;
+	LONG status = RegQueryValueExW(hKey, L"InstallLocation", NULL, &type, reinterpret_cast<LPBYTE>(installDir), &size);
+	RegCloseKey(hKey);
+
+	if (status != ERROR_SUCCESS || (type != REG_SZ && type != REG_EXPAND_SZ) || installDir[0] == L'\0')
+		return false;
+
+	std::wstring dir(installDir);
+	while (!dir.empty() && (dir.back() == L'\\' || dir.back() == L'/' || dir.back() == L'"'))
+		dir.pop_back();
+	if (!dir.empty() && dir.front() == L'"')
+		dir.erase(dir.begin());
+	if (dir.empty())
+		return false;
+
+	out = dir + L"\\Files.exe";
+	return true;
+}
+
+bool ResolveFilesTarget(std::wstring& targetExe, bool& isMsix)
+{
+	WCHAR exePathConfig[MAX_PATH] = { 0 };
+	if (ExpandEnvironmentStringsW(L"%LOCALAPPDATA%\\Files\\ExecutablePath.txt", exePathConfig, MAX_PATH - 1) > 0)
+	{
+		std::wstring configuredExe;
+		if (ReadTrimmedUtf8File(exePathConfig, configuredExe) && _waccess(configuredExe.c_str(), 0) == 0)
+		{
+			targetExe = configuredExe;
+			isMsix = false;
+			return true;
+		}
+	}
+
+	std::wstring installedExe;
+	if (ReadInstalledExeFromRegistry(installedExe) && _waccess(installedExe.c_str(), 0) == 0)
+	{
+		targetExe = installedExe;
+		isMsix = false;
+		return true;
+	}
+
+	WCHAR msixAlias[MAX_PATH] = { 0 };
+	if (ExpandEnvironmentStringsW(L"%LOCALAPPDATA%\\Microsoft\\WindowsApps\\files-max.exe", msixAlias, MAX_PATH - 1) > 0 &&
+		_waccess(msixAlias, 0) == 0)
+	{
+		targetExe = msixAlias;
+		isMsix = true;
+		return true;
+	}
+
+	return false;
 }

@@ -141,6 +141,13 @@ SectionEnd
 !insertmacro MUI_FUNCTION_DESCRIPTION_END
 
 Section "Uninstall"
+  ; Restore default File Explorer if Files Max was registered as default file manager
+  IfFileExists "$INSTDIR\Assets\FilesOpenDialog\UnsetFilesAsDefault.reg" 0 +2
+    ExecWait 'regedit.exe /s "$INSTDIR\Assets\FilesOpenDialog\UnsetFilesAsDefault.reg"'
+
+  ; Remove Windows startup entry if enabled
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "FilesMax"
+
   ; Close running Files.exe if locked in this installation directory
   IfFileExists "$INSTDIR\${APP_EXE}" 0 +5
     ClearErrors
