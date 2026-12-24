@@ -6,6 +6,7 @@ using Files.App.Controls;
 using Files.App.Helpers.ContextFlyouts;
 using Files.App.UserControls.Menus;
 using Files.App.ViewModels.Layouts;
+using Microsoft.Extensions.Logging;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
@@ -511,6 +512,20 @@ namespace Files.App.Views.Layouts
 
 		protected virtual void OnNavigatedInPlace(NavigationArguments args) { }
 
+		private void EnsureContextMenuHandlersAttached()
+		{
+			ItemContextMenuFlyout.Opening -= ItemContextFlyout_Opening;
+			ItemContextMenuFlyout.Opening += ItemContextFlyout_Opening;
+			BaseContextMenuFlyout.Opening -= BaseContextFlyout_Opening;
+			BaseContextMenuFlyout.Opening += BaseContextFlyout_Opening;
+
+			if (contextRequestedHandler is null)
+			{
+				contextRequestedHandler = OnContextRequestedForPlacement;
+				AddHandler(UIElement.ContextRequestedEvent, contextRequestedHandler, true);
+			}
+		}
+
 		/// <summary>
 		/// Switches folders in-place on the already-mounted layout page without tearing down or
 		/// re-attaching the WinUI visual tree via Frame.Navigate.
@@ -531,6 +546,8 @@ namespace Files.App.Views.Layouts
 			navigationArguments = args;
 			ParentShellPageInstance = parentShellPage;
 			var folderSettings = parentShellPage.InstanceViewModel.FolderSettings;
+
+			EnsureContextMenuHandlersAttached();
 
 			shellViewModel.CancelLoad(clearFiles: false);
 			shellViewModel.EnabledGitProperties = GitProperties.None;
@@ -607,6 +624,10 @@ namespace Files.App.Views.Layouts
 			shellViewModel.EnabledGitProperties = GitProperties.None;
 
 			InitializeCommandsViewModel();
+
+			// Attach context menu handlers before awaiting SetWorkingDirectoryAsync so an early return
+			// from a concurrent navigation can never leave this layout page without right-click menus.
+			EnsureContextMenuHandlersAttached();
 
 			IsItemSelected = false;
 
@@ -723,14 +744,7 @@ namespace Files.App.Views.Layouts
 			folderSettings.IsLayoutModeChanging = false;
 
 			SetSelectedItemsOnNavigation();
-
-			ItemContextMenuFlyout.Opening += ItemContextFlyout_Opening;
-			BaseContextMenuFlyout.Opening += BaseContextFlyout_Opening;
-
-			// On the page so it covers item rows and the empty background; handledEventsToo so it still runs after
-			// the built-in flyout handling. The menus open at the captured point once built.
-			contextRequestedHandler = OnContextRequestedForPlacement;
-			AddHandler(UIElement.ContextRequestedEvent, contextRequestedHandler, true);
+			EnsureContextMenuHandlersAttached();
 		}
 
 		private void OnContextRequestedForPlacement(UIElement sender, ContextRequestedEventArgs e)
@@ -864,6 +878,7 @@ namespace Files.App.Views.Layouts
 			}
 			catch (Exception error)
 			{
+				App.Logger.LogWarning(error, "Failed to open context menu.");
 				Debug.WriteLine(error);
 			}
 		}
@@ -1121,6 +1136,7 @@ namespace Files.App.Views.Layouts
 			}
 			catch (Exception error)
 			{
+				App.Logger.LogWarning(error, "Failed to open context menu.");
 				Debug.WriteLine(error);
 			}
 		}

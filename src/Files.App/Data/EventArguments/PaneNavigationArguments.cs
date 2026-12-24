@@ -3,6 +3,13 @@
 
 namespace Files.App.Data.EventArguments
 {
+	internal sealed class PaneTabGroupState
+	{
+		public List<string> TabPaths { get; set; } = [];
+
+		public int SelectedTabIndex { get; set; }
+	}
+
 	internal sealed class PaneNavigationArguments
 	{
 		public string? LeftPaneNavPathParam { get; set; }
@@ -14,6 +21,10 @@ namespace Files.App.Data.EventArguments
 		public string? RightPaneSelectItemParam { get; set; }
 
 		public ShellPaneArrangement ShellPaneArrangement { get; set; }
+
+		public List<PaneTabGroupState>? Panes { get; set; }
+
+		public int ActivePaneIndex { get; set; }
 
 		public static bool operator ==(PaneNavigationArguments? a1, PaneNavigationArguments? a2)
 		{
@@ -27,7 +38,9 @@ namespace Files.App.Data.EventArguments
 				a1.LeftPaneSelectItemParam == a2.LeftPaneSelectItemParam &&
 				a1.RightPaneNavPathParam == a2.RightPaneNavPathParam &&
 				a1.RightPaneSelectItemParam == a2.RightPaneSelectItemParam &&
-				a1.ShellPaneArrangement == a2.ShellPaneArrangement;
+				a1.ShellPaneArrangement == a2.ShellPaneArrangement &&
+				a1.ActivePaneIndex == a2.ActivePaneIndex &&
+				(a1.Panes?.Count ?? 0) == (a2.Panes?.Count ?? 0);
 		}
 
 		public static bool operator !=(PaneNavigationArguments? a1, PaneNavigationArguments? a2)

@@ -46,6 +46,7 @@ namespace Files.App.Views
 		private readonly List<PaneTabHost> _paneHosts = [];
 		private readonly List<GridSplitter> _splitters = [];
 		private readonly PointerEventHandler _panePointerPressedHandler;
+		private bool _isRestoringSession;
 
 		// Properties
 
@@ -398,8 +399,9 @@ namespace Files.App.Views
 			if (arrangement is not ShellPaneArrangement.None)
 				_ShellPaneArrangement = arrangement;
 
+			// Remove only old splitters (keep surviving PaneTabHost instances continuously attached to RootGrid
+			// so existing panes never unload/reload their visual tree or break WinUI MenuFlyout / ContextFlyout state).
 			ClearSplitters();
-			RootGrid.Children.Clear();
 			RootGrid.RowDefinitions.Clear();
 			RootGrid.ColumnDefinitions.Clear();
 
@@ -633,6 +635,7 @@ namespace Files.App.Views
 		{
 			var host = _paneHosts[index];
 			_paneHosts.RemoveAt(index);
+			RootGrid.Children.Remove(host);
 
 			host.ShellPageCreated -= Host_ShellPageCreated;
 			host.ShellPageDisposing -= Host_ShellPageDisposing;
@@ -649,7 +652,8 @@ namespace Files.App.Views
 			Grid.SetColumn(host, col);
 			Grid.SetRowSpan(host, rowSpan);
 			Grid.SetColumnSpan(host, colSpan);
-			RootGrid.Children.Add(host);
+			if (!RootGrid.Children.Contains(host))
+				RootGrid.Children.Add(host);
 		}
 
 		private void AddSplitter(GridResizeDirection direction, int row, int col, int rowSpan, int colSpan)
@@ -683,6 +687,7 @@ namespace Files.App.Views
 				sizer.Loaded -= Sizer_Loaded;
 				sizer.ManipulationCompleted -= Sizer_ManipulationCompleted;
 				sizer.ManipulationStarted -= Sizer_ManipulationStarted;
+				RootGrid.Children.Remove(sizer);
 			}
 			_splitters.Clear();
 		}
@@ -722,48 +727,113 @@ namespace Files.App.Views
 		{
 			base.OnNavigatedTo(eventArgs);
 
-			if (eventArgs.Parameter is string navPath)
+			_isRestoringSession = true;
+			try
 			{
-				NavParamsLeft = new() { NavPath = navPath };
-				if (_paneHosts.Count > 1)
-					NavParamsRight = new() { NavPath = "Home" };
-			}
-			else if (eventArgs.Parameter is PaneNavigationArguments paneArgs)
-			{
-				NavParamsLeft = new()
+				if (eventArgs.Parameter is string navPath)
 				{
-					NavPath = paneArgs.LeftPaneNavPathParam,
-					SelectItem = paneArgs.LeftPaneSelectItemParam
-				};
-
-				if (_paneHosts.Count == 1 &&
-					IsMultiPaneAvailable &&
-					paneArgs.RightPaneNavPathParam is not null)
-					AddPane();
-
-				if (_paneHosts.Count > 1 && paneArgs.RightPaneNavPathParam is not null)
-				{
-					NavParamsRight = new()
-					{
-						NavPath = paneArgs.RightPaneNavPathParam,
-						SelectItem = paneArgs.RightPaneSelectItemParam
-					};
+					NavParamsLeft = new() { NavPath = navPath };
+					if (_paneHosts.Count > 1)
+						NavParamsRight = new() { NavPath = "Home" };
 				}
+				else if (eventArgs.Parameter is PaneNavigationArguments paneArgs)
+				{
+					if (paneArgs.Panes is { Count: > 0 } savedPanes)
+					{
+						var targetCount = Math.Clamp(savedPanes.Count, 1, MaxPanes);
+						if (!IsMultiPaneAvailable)
+							targetCount = 1;
 
-				if (paneArgs.ShellPaneArrangement is not ShellPaneArrangement.None)
-					ShellPaneArrangement = paneArgs.ShellPaneArrangement;
+						while (_paneHosts.Count < targetCount)
+							CreatePaneHost("Home");
+						while (_paneHosts.Count > targetCount)
+							DisposeAndRemovePaneHost(_paneHosts.Count - 1);
+
+						for (int i = 0; i < targetCount; i++)
+						{
+							var paneState = savedPanes[i];
+							if (paneState.TabPaths is { Count: > 0 })
+								_paneHosts[i].RestoreTabs(paneState.TabPaths, paneState.SelectedTabIndex);
+						}
+
+						if (paneArgs.ShellPaneArrangement is not ShellPaneArrangement.None)
+							_ShellPaneArrangement = paneArgs.ShellPaneArrangement;
+						else if (targetCount >= 3)
+							_ShellPaneArrangement = ShellPaneArrangement.Grid;
+
+						ArrangePanes();
+
+						var activeIdx = Math.Clamp(paneArgs.ActivePaneIndex, 0, _paneHosts.Count - 1);
+						ActivePane = _paneHosts[activeIdx].ActiveShellPage;
+						NotifyPaneCountChanged();
+						NotifyPropertyChanged(nameof(ShellPaneArrangement));
+					}
+					else
+					{
+						NavParamsLeft = new()
+						{
+							NavPath = paneArgs.LeftPaneNavPathParam,
+							SelectItem = paneArgs.LeftPaneSelectItemParam
+						};
+
+						if (_paneHosts.Count == 1 &&
+							IsMultiPaneAvailable &&
+							paneArgs.RightPaneNavPathParam is not null)
+							AddPane();
+
+						if (_paneHosts.Count > 1 && paneArgs.RightPaneNavPathParam is not null)
+						{
+							NavParamsRight = new()
+							{
+								NavPath = paneArgs.RightPaneNavPathParam,
+								SelectItem = paneArgs.RightPaneSelectItemParam
+							};
+						}
+
+						if (paneArgs.ShellPaneArrangement is not ShellPaneArrangement.None)
+							ShellPaneArrangement = paneArgs.ShellPaneArrangement;
+					}
+				}
+			}
+			finally
+			{
+				_isRestoringSession = false;
 			}
 
-			TabBarItemParameter = new()
+			TabBarItemParameter = BuildCurrentTabBarItemParameter();
+		}
+
+		private TabBarItemParameter BuildCurrentTabBarItemParameter(TabBarItemParameter? fallback = null)
+		{
+			var panes = new List<PaneTabGroupState>(_paneHosts.Count);
+			foreach (var host in _paneHosts)
+			{
+				panes.Add(new PaneTabGroupState
+				{
+					TabPaths = host.GetTabPaths(),
+					SelectedTabIndex = host.GetSelectedTabIndex(),
+				});
+			}
+
+			var activeIdx = Math.Max(0, GetActiveHostIndex());
+			var leftPath = ActivePane?.ShellViewModel?.WorkingDirectory
+				?? ActivePane?.TabBarItemParameter?.NavigationParameter as string
+				?? GetPane(0)?.TabBarItemParameter?.NavigationParameter as string
+				?? fallback?.NavigationParameter as string;
+			var rightPath = _paneHosts.Count >= 2
+				? (GetPane(1)?.ShellViewModel?.WorkingDirectory ?? GetPane(1)?.TabBarItemParameter?.NavigationParameter as string)
+				: null;
+
+			return new TabBarItemParameter()
 			{
 				InitialPageType = typeof(ShellPanesPage),
 				NavigationParameter = new PaneNavigationArguments()
 				{
-					LeftPaneNavPathParam = NavParamsLeft?.NavPath,
-					LeftPaneSelectItemParam = NavParamsLeft?.SelectItem,
-					RightPaneNavPathParam = _paneHosts.Count >= 2 ? NavParamsRight?.NavPath : null,
-					RightPaneSelectItemParam = _paneHosts.Count >= 2 ? NavParamsRight?.SelectItem : null,
+					LeftPaneNavPathParam = leftPath,
+					RightPaneNavPathParam = rightPath,
 					ShellPaneArrangement = ShellPaneArrangement,
+					Panes = panes,
+					ActivePaneIndex = activeIdx,
 				}
 			};
 		}
@@ -1068,16 +1138,13 @@ namespace Files.App.Views
 
 		private void Pane_ContentChanged(object? sender, TabBarItemParameter e)
 		{
-			TabBarItemParameter = new()
-			{
-				InitialPageType = typeof(ShellPanesPage),
-				NavigationParameter = new PaneNavigationArguments()
-				{
-					LeftPaneNavPathParam = ActivePane?.TabBarItemParameter?.NavigationParameter as string ?? GetPane(0)?.TabBarItemParameter?.NavigationParameter as string ?? e?.NavigationParameter as string,
-					RightPaneNavPathParam = _paneHosts.Count >= 2 ? GetPane(1)?.TabBarItemParameter?.NavigationParameter as string : null,
-					ShellPaneArrangement = ShellPaneArrangement,
-				}
-			};
+			if (_isRestoringSession)
+				return;
+
+			TabBarItemParameter = BuildCurrentTabBarItemParameter(e);
+
+			if (MainPageViewModel.AppInstances.Count > 0)
+				AppLifecycleHelper.SaveSessionTabs();
 		}
 
 		[DynamicWindowsRuntimeCast(typeof(UIElement))]
@@ -1114,8 +1181,13 @@ namespace Files.App.Views
 		[DynamicWindowsRuntimeCast(typeof(UIElement))]
 		private void Pane_RightTapped(object sender, RoutedEventArgs e)
 		{
-			if (sender != ActivePane && sender is IShellPage shellPage && shellPage.SlimContentPage is not ColumnsLayoutPage)
+			if (sender is IShellPage shellPage && shellPage.SlimContentPage is not ColumnsLayoutPage)
+			{
+				if (!ReferenceEquals(ActivePane, shellPage))
+					ActivePane = shellPage;
+
 				((UIElement)sender).Focus(FocusState.Programmatic);
+			}
 		}
 
 		private void Sizer_Loaded(object sender, RoutedEventArgs e)

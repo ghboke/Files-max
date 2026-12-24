@@ -248,6 +248,61 @@ namespace Files.App.UserControls
 			return Tabs.Select(t => t.ShellPage);
 		}
 
+		public List<string> GetTabPaths()
+		{
+			var paths = new List<string>(Tabs.Count);
+			foreach (var tab in Tabs)
+			{
+				var path = tab.ShellPage.ShellViewModel?.WorkingDirectory
+					?? tab.ShellPage.TabBarItemParameter?.NavigationParameter as string
+					?? tab.ToolTipPath;
+				paths.Add(string.IsNullOrEmpty(path) ? "Home" : path);
+			}
+			return paths;
+		}
+
+		public int GetSelectedTabIndex()
+		{
+			if (_selectedTab is null)
+				return 0;
+			var idx = Tabs.IndexOf(_selectedTab);
+			return idx >= 0 ? idx : 0;
+		}
+
+		public void RestoreTabs(IReadOnlyList<string> tabPaths, int selectedIndex)
+		{
+			if (tabPaths.Count == 0)
+				return;
+
+			// Reuse the first existing tab if present, then add any extra tabs
+			if (Tabs.Count > 0)
+			{
+				// Dispose extra existing tabs if any
+				for (int i = Tabs.Count - 1; i >= 1; i--)
+				{
+					var extra = Tabs[i];
+					Tabs.RemoveAt(i);
+					ContentHost.Children.Remove(extra.ShellPage);
+					extra.ShellPage.ContentChanged -= Page_ContentChanged;
+					ShellPageDisposing?.Invoke(this, extra.ShellPage);
+					extra.ShellPage.Dispose();
+				}
+
+				NavigateActiveTab(new NavigationParams { NavPath = tabPaths[0] });
+			}
+			else
+			{
+				AddTab(tabPaths[0], activate: true);
+			}
+
+			for (int i = 1; i < tabPaths.Count; i++)
+				AddTab(tabPaths[i], activate: false);
+
+			var targetIdx = Math.Clamp(selectedIndex, 0, Tabs.Count - 1);
+			SelectTab(Tabs[targetIdx], raisePaneActivated: false);
+			UpdateClosableState();
+		}
+
 		private void Page_ContentChanged(object? sender, TabBarItemParameter e)
 		{
 			if (sender is not ModernShellPage page)
