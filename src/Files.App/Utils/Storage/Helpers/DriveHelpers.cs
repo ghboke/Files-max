@@ -95,6 +95,9 @@ namespace Files.App.Utils.Storage
 			return null;
 		}
 
+		private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (bool IsNetwork, long TimestampMs)> _driveNetworkCache = new(StringComparer.OrdinalIgnoreCase);
+		private const long DriveNetworkCacheTtlMs = 30_000;
+
 		public static bool IsMtpPath(string path)
 		{
 			return path.StartsWith(@"\\?\", StringComparison.Ordinal);
@@ -105,10 +108,26 @@ namespace Files.App.Utils.Storage
 			if (IsMtpPath(path))
 				return false;
 
+			if (path.StartsWith(@"\\", StringComparison.Ordinal))
+			{
+				return !path.StartsWith(@"\\SHELL\", StringComparison.Ordinal)
+					&& !path.StartsWith(@"\\wsl$\", StringComparison.OrdinalIgnoreCase)
+					&& !path.StartsWith(@"\\wsl.localhost\", StringComparison.OrdinalIgnoreCase);
+			}
+
+			var root = SystemIO.Path.GetPathRoot(path);
+			if (string.IsNullOrEmpty(root))
+				return false;
+
+			var now = Environment.TickCount64;
+			if (_driveNetworkCache.TryGetValue(root, out var cached) && now - cached.TimestampMs < DriveNetworkCacheTtlMs)
+				return cached.IsNetwork;
+
 			try
 			{
-				return path.StartsWith(@"\\", StringComparison.Ordinal) ||
-					new SystemIO.DriveInfo(path).DriveType is SystemIO.DriveType.Network;
+				var isNet = new SystemIO.DriveInfo(root).DriveType is SystemIO.DriveType.Network;
+				_driveNetworkCache[root] = (isNet, now);
+				return isNet;
 			}
 			catch
 			{
@@ -116,7 +135,7 @@ namespace Files.App.Utils.Storage
 			}
 		}
 
-		// Per-item network classification matching enumeration rules; the drive-type probe runs off the UI thread as it can block on an unreachable drive.
+		// Per-item network classification matching enumeration rules; cached per drive root to avoid per-item DriveInfo/Task.Run overhead.
 		public static Task<bool> IsNetworkStorageItemAsync(string path)
 		{
 			if (path.StartsWith(@"\\", StringComparison.Ordinal))
@@ -132,10 +151,22 @@ namespace Files.App.Utils.Storage
 			if (string.IsNullOrEmpty(root))
 				return Task.FromResult(false);
 
+			var now = Environment.TickCount64;
+			if (_driveNetworkCache.TryGetValue(root, out var cached) && now - cached.TimestampMs < DriveNetworkCacheTtlMs)
+				return Task.FromResult(cached.IsNetwork);
+
 			return Task.Run(() =>
 			{
-				try { return new SystemIO.DriveInfo(root).DriveType == SystemIO.DriveType.Network; }
-				catch { return false; }
+				try
+				{
+					var isNet = new SystemIO.DriveInfo(root).DriveType == SystemIO.DriveType.Network;
+					_driveNetworkCache[root] = (isNet, Environment.TickCount64);
+					return isNet;
+				}
+				catch
+				{
+					return false;
+				}
 			});
 		}
 

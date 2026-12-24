@@ -1629,7 +1629,9 @@ namespace Files.App.ViewModels
 		private uint GetPreloadIconSize()
 			=> LayoutSizeKindHelper.GetIconSize(folderSettings.LayoutMode);
 
-		private async Task LoadThumbnailAsync(ListedItem item, CancellationToken cancellationToken, bool scheduleTimerRetry = true)
+		private static readonly SemaphoreSlim networkThumbnailSemaphore = new(4, 4);
+
+		private async Task LoadThumbnailAsync(ListedItem item, CancellationToken cancellationToken, bool scheduleTimerRetry = true, bool isItemNetwork = false)
 		{
 			var loadNonCachedThumbnail = false;
 			var thumbnailSize = LayoutSizeKindHelper.GetIconSize(folderSettings.LayoutMode);
@@ -1653,19 +1655,41 @@ namespace Files.App.ViewModels
 					loadNonCachedThumbnail = true;
 				}
 
-				// Skip the per-item icon fetch when the preloaded per-extension icon cannot differ from the final icon
-				var preloadedIconIsFinal = item.PreloadedIconData is not null && !item.IsFolder &&
-					(loadNonCachedThumbnail && FileExtensionHelpers.IsImageFile(item.FileExtension) ||
-					returnIconOnly && !item.IsShortcut && !HasPerFileIcon(item.FileExtension));
+				// Skip the per-item icon fetch when the preloaded per-extension icon cannot differ from the final icon.
+				// On network shares, also skip per-folder Shell icon round-trips in icon-only layouts.
+				var preloadedIconIsFinal = item.PreloadedIconData is not null &&
+					((!item.IsFolder &&
+						(loadNonCachedThumbnail && FileExtensionHelpers.IsImageFile(item.FileExtension) ||
+						returnIconOnly && !item.IsShortcut && !HasPerFileIcon(item.FileExtension))) ||
+					(isItemNetwork && returnIconOnly && item.IsFolder && !item.IsShortcut));
 
 				if (result is null && !preloadedIconIsFinal)
 				{
 					// Get icon
-					result = await FileThumbnailHelper.GetIconAsync(
-							item.ItemPath,
-							thumbnailSize,
-							item.IsFolder,
-							IconOptions.ReturnIconOnly);
+					if (isItemNetwork)
+					{
+						await networkThumbnailSemaphore.WaitAsync(cancellationToken);
+						try
+						{
+							result = await FileThumbnailHelper.GetIconAsync(
+									item.ItemPath,
+									thumbnailSize,
+									item.IsFolder,
+									IconOptions.ReturnIconOnly);
+						}
+						finally
+						{
+							networkThumbnailSemaphore.Release();
+						}
+					}
+					else
+					{
+						result = await FileThumbnailHelper.GetIconAsync(
+								item.ItemPath,
+								thumbnailSize,
+								item.IsFolder,
+								IconOptions.ReturnIconOnly);
+					}
 
 					cancellationToken.ThrowIfCancellationRequested();
 				}
@@ -1685,17 +1709,38 @@ namespace Files.App.ViewModels
 			else
 			{
 				// Get icon or thumbnail
-				result = await FileThumbnailHelper.GetIconAsync(
-						item.ItemPath,
-						thumbnailSize,
-						item.IsFolder,
-						(returnIconOnly ? IconOptions.ReturnIconOnly : IconOptions.None));
+				if (isItemNetwork)
+				{
+					await networkThumbnailSemaphore.WaitAsync(cancellationToken);
+					try
+					{
+						result = await FileThumbnailHelper.GetIconAsync(
+								item.ItemPath,
+								thumbnailSize,
+								item.IsFolder,
+								(returnIconOnly ? IconOptions.ReturnIconOnly : IconOptions.None));
+					}
+					finally
+					{
+						networkThumbnailSemaphore.Release();
+					}
+				}
+				else
+				{
+					result = await FileThumbnailHelper.GetIconAsync(
+							item.ItemPath,
+							thumbnailSize,
+							item.IsFolder,
+							(returnIconOnly ? IconOptions.ReturnIconOnly : IconOptions.None));
+				}
 
 				cancellationToken.ThrowIfCancellationRequested();
 			}
 
-			// Get icon overlay
-			var iconOverlay = await FileThumbnailHelper.GetIconOverlayAsync(item.ItemPath, thumbnailSize, true);
+			// Skip per-item Shell overlay COM probes over SMB network shares
+			var iconOverlay = isItemNetwork
+				? null
+				: await FileThumbnailHelper.GetIconOverlayAsync(item.ItemPath, thumbnailSize, true);
 
 			cancellationToken.ThrowIfCancellationRequested();
 
@@ -1902,13 +1947,23 @@ namespace Files.App.ViewModels
 						loadGroupHeaderInfo = gp is not null && !gp.Model.Initialized && gp.GetExtendedGroupHeaderInfo is not null;
 					}
 
-					token.ThrowIfCancellationRequested();
-					await Task.Run(() => LoadThumbnailAsync(item, token));
-
 					var isItemNetwork = await DriveHelpers.IsNetworkStorageItemAsync(item.GetRequiredPath());
 
 					token.ThrowIfCancellationRequested();
-					if (item.IsLibrary || item.PrimaryItemAttribute == StorageItemTypes.File || item.IsArchive)
+					await Task.Run(() => LoadThumbnailAsync(item, token, isItemNetwork: isItemNetwork));
+
+					token.ThrowIfCancellationRequested();
+					if (isItemNetwork)
+					{
+						// Avoid per-item WinRT StorageItem / FRN / ADS (:files) / elevation round-trips over SMB
+						await dispatcherQueue.EnqueueOrInvokeAsync(() =>
+						{
+							item.ContextualProperty = $"{Strings.Modified.GetLocalizedResource()}: {item.ItemDateModified}";
+						},
+						Microsoft.UI.Dispatching.DispatcherQueuePriority.Low);
+						wasSyncStatusLoaded = true;
+					}
+					else if (item.IsLibrary || item.PrimaryItemAttribute == StorageItemTypes.File || item.IsArchive)
 					{
 						if (!item.IsShortcut && !FtpHelpers.IsFtpPath(item.ItemPath))
 						{
@@ -2596,7 +2651,7 @@ namespace Files.App.ViewModels
 			}
 
 			stopwatch.Stop();
-			Debug.WriteLine($"Loading of items in {path} completed in {stopwatch.ElapsedMilliseconds} milliseconds.\n");
+			App.Logger.LogInformation($"Loading of items in {path} completed in {stopwatch.ElapsedMilliseconds} ms ({filesAndFolders.Count} items).");
 		}
 
 		public void CloseWatcher()
@@ -2647,25 +2702,20 @@ namespace Files.App.ViewModels
 
 			try
 			{
-				// Special handling for network drives
+				// Special handling for network drives (cached per drive root)
 				if (!isNetwork)
-					isNetdisk = await Task.Run(() => new DriveInfo(path).DriveType == System.IO.DriveType.Network);
+					isNetdisk = await DriveHelpers.IsNetworkStorageItemAsync(path);
 			}
 			catch { }
 
+			bool isNetworkPath = isNetwork || isNetdisk;
 			bool isFtp = FtpHelpers.IsFtpPath(path);
 			bool enumFromStorageFolder = isBoxFolder || isFtp;
 
 			BaseStorageFolder? rootFolder = null;
 
-			if (isNetwork || isNetdisk)
-			{
-				var auth = await NetworkService.AuthenticateNetworkShare(path, cancellationToken);
-				if (!auth)
-					return -1;
-			}
-
 			// Off the UI thread: FindFirstFileEx blocks until the SMB timeout on an unreachable share.
+			// Try enumerating directly first; only invoke WNetAddConnection3W on-demand when auth/reconnect is needed.
 			Win32PInvoke.SafeFindHandle? hFile = null;
 			WIN32_FIND_DATA findData = default;
 			int errorCode = 0;
@@ -2684,6 +2734,29 @@ namespace Files.App.ViewModels
 					return (hFileTsk, findDataTsk, hFileTsk.IsInvalid ? Marshal.GetLastWin32Error() : 0);
 				})
 				.WithTimeoutAsync(TimeSpan.FromSeconds(5));
+
+				if (isNetworkPath && (hFile is null || hFile.IsInvalid) &&
+					errorCode is 5 or 53 or 55 or 65 or 67 or 1208 or 1219 or 1312 or 1326 or 2250)
+				{
+					hFile?.Dispose();
+					var auth = await NetworkService.AuthenticateNetworkShare(path, cancellationToken);
+					if (!auth)
+						return -1;
+
+					(hFile, findData, errorCode) = await Task.Run(() =>
+					{
+						var hFileTsk = FindFirstFileExFromAppSafe(
+							path + "\\*.*",
+							FINDEX_INFO_LEVELS.FindExInfoBasic,
+							out WIN32_FIND_DATA findDataTsk,
+							FINDEX_SEARCH_OPS.FindExSearchNameMatch,
+							IntPtr.Zero,
+							FIND_FIRST_EX_LARGE_FETCH);
+
+						return (hFileTsk, findDataTsk, hFileTsk.IsInvalid ? Marshal.GetLastWin32Error() : 0);
+					})
+					.WithTimeoutAsync(TimeSpan.FromSeconds(5));
+				}
 			}
 
 			if (!enumFromStorageFolder && hFile is not null && !hFile.IsInvalid)
@@ -2834,13 +2907,15 @@ namespace Files.App.ViewModels
 				}
 				else
 				{
-					// Resolved while the folder is listed
-					var storageFolderTask = FilesystemTasks.Wrap(() => StorageFileExtensions.DangerousGetFolderWithPathFromPathAsync(path));
+					// Resolved while the folder is listed (skip blocking WinRT StorageFolder probe on network shares)
+					var storageFolderTask = isNetworkPath
+						? null
+						: FilesystemTasks.Wrap(() => StorageFileExtensions.DangerousGetFolderWithPathFromPathAsync(path));
 
 					var folderSizesToken = folderSizesCTS.Token;
 					await Task.Run(async () =>
 					{
-						List<ListedItem> fileList = await Win32StorageEnumerator.ListEntries(path, hFile, findData, cancellationToken, -1, GetPreloadIconSize(), folderSizesToken: folderSizesToken, intermediateAction: async (intermediateList) =>
+						Func<List<ListedItem>, Task> onBatch = async (intermediateList) =>
 						{
 							filesAndFolders.AddRange(intermediateList);
 
@@ -2849,7 +2924,33 @@ namespace Files.App.ViewModels
 								await OrderFilesAndFoldersAsync();
 
 							await ApplyFilesAndFoldersChangesAsync();
-						});
+						};
+
+						List<ListedItem> fileList;
+						if (!isNetworkPath && FastDirectoryEnumerator.IsEligibleLocalPath(path))
+						{
+							var fastResult = await Win32StorageEnumerator.TryListEntriesFastLocal(
+								path,
+								cancellationToken,
+								-1,
+								GetPreloadIconSize(),
+								intermediateAction: onBatch,
+								folderSizesToken: folderSizesToken);
+
+							if (fastResult.Succeeded)
+							{
+								hFile.Dispose();
+								fileList = fastResult.Remaining;
+							}
+							else
+							{
+								fileList = await Win32StorageEnumerator.ListEntries(path, hFile, findData, cancellationToken, -1, GetPreloadIconSize(), folderSizesToken: folderSizesToken, isNetworkPath: isNetworkPath, intermediateAction: onBatch);
+							}
+						}
+						else
+						{
+							fileList = await Win32StorageEnumerator.ListEntries(path, hFile, findData, cancellationToken, -1, GetPreloadIconSize(), folderSizesToken: folderSizesToken, isNetworkPath: isNetworkPath, intermediateAction: onBatch);
+						}
 
 						filesAndFolders.AddRange(fileList);
 
@@ -2858,12 +2959,21 @@ namespace Files.App.ViewModels
 						// Not awaited here: with Low priority these don't run until the UI thread goes idle
 						// after the final list update, which would delay load completion and watcher setup.
 						// The desktop.ini task is awaited before applying the adaptive layout, which reads DesktopIni.
-						_ = dispatcherQueue.EnqueueOrInvokeAsync(CheckForSolutionFile, Microsoft.UI.Dispatching.DispatcherQueuePriority.Low);
-						desktopIniUpdateTask = UpdateDesktopIniAsync(workingDirectory, cancellationToken);
+						if (!isNetworkPath)
+						{
+							_ = dispatcherQueue.EnqueueOrInvokeAsync(CheckForSolutionFile, Microsoft.UI.Dispatching.DispatcherQueuePriority.Low);
+							desktopIniUpdateTask = UpdateDesktopIniAsync(workingDirectory, cancellationToken);
+						}
 					});
 
+					if (isNetworkPath)
+					{
+						// Network shares are not cloud placeholder roots; use Win32 watcher directly (case 2) without blocking on StorageFolder.
+						return 2;
+					}
+
 					// Cache the resolved folder so the post-enum switch reuses it.
-					currentStorageFolder ??= await storageFolderTask;
+					currentStorageFolder ??= await storageFolderTask!;
 					rootFolder ??= currentStorageFolder?.Item;
 					if (rootFolder is not null)
 					{

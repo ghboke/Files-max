@@ -458,3 +458,5 @@ CoInternetCreateSecurityManager
 SetThreadPriority
 GetCurrentThread
 GetCurrentPackageFullName
+FILE_FULL_DIR_INFO
+FILE_INFO_BY_HANDLE_CLASS

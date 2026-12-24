@@ -7,6 +7,8 @@ namespace Files.App.Data.Contracts
 {
 	internal interface IIconCacheService
 	{
+		bool TryGetCachedIcon(string? extension, bool isFolder, uint size, out byte[]? icon);
+
 		Task<byte[]?> GetIconAsync(string? itemPath, string? extension, bool isFolder, uint size);
 
 		Task<BitmapImage?> GetIconImageAsync(string? itemPath, string? extension, bool isFolder, uint size);

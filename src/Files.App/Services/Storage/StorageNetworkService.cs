@@ -170,6 +170,9 @@ namespace Files.App.Services
 			}, App.Logger);
 		}
 
+		private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, long> _authenticatedShares = new(StringComparer.OrdinalIgnoreCase);
+		private const long AuthCacheTtlMs = 5 * 60_000;
+
 		/// <inheritdoc/>
 		public async Task<bool> AuthenticateNetworkShare(string path, CancellationToken cancellationToken)
 		{
@@ -205,6 +208,10 @@ namespace Files.App.Services
 					if (shareRootSegments.Length > 2)
 						path = @"\\" + shareRootSegments[0] + @"\" + shareRootSegments[1];
 
+					var now = Environment.TickCount64;
+					if (_authenticatedShares.TryGetValue(path, out var ts) && now - ts < AuthCacheTtlMs)
+						return (Skip: true, Result: WIN32_ERROR.NO_ERROR);
+
 					// If credentials are saved, this will return NO_ERROR
 					fixed (char* lpcPath = path)
 					{
@@ -214,7 +221,11 @@ namespace Files.App.Services
 							lpRemoteName = new PWSTR(lpcPath)
 						};
 
-						return (Skip: false, Result: (WIN32_ERROR)PInvoke.WNetAddConnection3W(new(nint.Zero), netRes, null, null, 0));
+						var result = (WIN32_ERROR)PInvoke.WNetAddConnection3W(new(nint.Zero), netRes, null, null, 0);
+						if (result == WIN32_ERROR.NO_ERROR)
+							_authenticatedShares[path] = Environment.TickCount64;
+
+						return (Skip: false, Result: result);
 					}
 				}
 			}) is not (Skip: false, Result: var res))
