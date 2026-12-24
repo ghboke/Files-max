@@ -397,7 +397,7 @@
 								Click="TitleBarExit_Click"
 								Text="退出">
 								<MenuFlyoutItem.Icon>
-									<FontIcon Glyph="&#xE8BB;" />
+									<FontIcon Glyph="&#xE7E8;" />
 								</MenuFlyoutItem.Icon>
 							</MenuFlyoutItem>
 						</MenuFlyout>
