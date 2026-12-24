@@ -1,7 +1,10 @@
 // Copyright (c) Files Community
 // Licensed under the MIT License.
 
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
 using Microsoft.Win32;
+using System.Text;
 using System.Windows.Input;
 using Windows.ApplicationModel;
 using Windows.ApplicationModel.DataTransfer;
@@ -18,12 +21,12 @@ namespace Files.App.ViewModels.Settings
 		// Dependency injections
 
 		private IGeneralSettingsService GeneralSettingsService { get; } = Ioc.Default.GetRequiredService<IGeneralSettingsService>();
-
+		private FilesMaxUpdateService UpdateService { get; } = Ioc.Default.GetRequiredService<FilesMaxUpdateService>();
 
 		// Properties
 
 		public string Version
-			=> string.Format($"{Strings.SettingsAboutVersionTitle.GetLocalizedResource()} {AppVersion.Major}.{AppVersion.Minor}.{AppVersion.Build}.{AppVersion.Revision}");
+			=> string.Format($"{Strings.SettingsAboutVersionTitle.GetLocalizedResource()} {AppVersion.Major}.{AppVersion.Minor}.{AppVersion.Build}");
 
 		public string AppName
 			=> AppRuntimeCompat.DisplayName;
@@ -31,22 +34,41 @@ namespace Files.App.ViewModels.Settings
 		public PackageVersion AppVersion
 			=> AppRuntimeCompat.AppPackageVersion;
 
+		public string FilesMaxRepoUrl
+			=> Constants.ExternalUrl.FilesMaxRepoUrl;
+
+		public string OriginalFilesRepoUrl
+			=> Constants.ExternalUrl.GitHubRepoUrl;
+
+		public string UpdateStatusMessage
+			=> UpdateService.StatusMessage;
+
+		public bool IsCheckingUpdate
+			=> UpdateService.IsChecking;
+
+		public bool CanCheckForUpdates
+			=> !UpdateService.IsChecking;
+
+		public bool IsUpdateAvailable
+			=> UpdateService.IsUpdateAvailable;
+
+		public string UpdateActionButtonText
+			=> UpdateService.IsUpdateAvailable ? $"下载 v{UpdateService.LatestVersion}" : "检查更新";
+
+		public bool CanShowChangelog
+			=> UpdateService.HasChangelogEndpoint;
+
 		public ObservableCollection<OpenSourceLibraryItem> OpenSourceLibraries { get; }
 
 		// Commands
 
 		public ICommand CopyAppVersionCommand { get; }
 		public ICommand CopyWindowsVersionCommand { get; }
-		public ICommand CopyUserIDCommand { get; }
-		public ICommand SupportUsCommand { get; }
 		public ICommand OpenLogLocationCommand { get; }
-		public ICommand OpenDocumentationCommand { get; }
-		public ICommand OpenDiscordCommand { get; }
-		public ICommand SubmitFeatureRequestCommand { get; }
-		public ICommand SubmitBugReportCommand { get; }
-		public ICommand OpenGitHubRepoCommand { get; }
-		public ICommand OpenPrivacyPolicyCommand { get; }
-		public ICommand OpenCrowdinCommand { get; }
+		public ICommand OpenFilesMaxRepoCommand { get; }
+		public ICommand OpenOriginalFilesRepoCommand { get; }
+		public ICommand CheckForUpdatesCommand { get; }
+		public ICommand ViewChangelogCommand { get; }
 
 		// Constructor
 
@@ -81,19 +103,91 @@ namespace Files.App.ViewModels.Settings
 
 			CopyAppVersionCommand = new RelayCommand(CopyAppVersion);
 			CopyWindowsVersionCommand = new RelayCommand(CopyWindowsVersion);
-			CopyUserIDCommand = new RelayCommand(CopyUserID);
-			SupportUsCommand = new AsyncRelayCommand(SupportUs);
-			OpenDocumentationCommand = new AsyncRelayCommand(DoOpenDocumentation);
-			OpenDiscordCommand = new AsyncRelayCommand(DoOpenDiscord);
-			SubmitFeatureRequestCommand = new AsyncRelayCommand(DoSubmitFeatureRequest);
-			SubmitBugReportCommand = new AsyncRelayCommand(DoSubmitBugReport);
-			OpenGitHubRepoCommand = new AsyncRelayCommand(DoOpenGitHubRepo);
-			OpenPrivacyPolicyCommand = new AsyncRelayCommand(DoOpenPrivacyPolicy);
+			OpenFilesMaxRepoCommand = new AsyncRelayCommand(DoOpenFilesMaxRepo);
+			OpenOriginalFilesRepoCommand = new AsyncRelayCommand(DoOpenOriginalFilesRepo);
 			OpenLogLocationCommand = new AsyncRelayCommand(OpenLogLocation);
-			OpenCrowdinCommand = new AsyncRelayCommand(DoOpenCrowdin);
+			CheckForUpdatesCommand = new AsyncRelayCommand(DoCheckOrDownloadUpdateAsync);
+			ViewChangelogCommand = new AsyncRelayCommand(DoViewChangelogAsync);
+
+			UpdateService.PropertyChanged += UpdateService_PropertyChanged;
+		}
+
+		private void UpdateService_PropertyChanged(object? sender, PropertyChangedEventArgs e)
+		{
+			switch (e.PropertyName)
+			{
+				case nameof(FilesMaxUpdateService.StatusMessage):
+					OnPropertyChanged(nameof(UpdateStatusMessage));
+					break;
+				case nameof(FilesMaxUpdateService.IsChecking):
+					OnPropertyChanged(nameof(IsCheckingUpdate));
+					OnPropertyChanged(nameof(CanCheckForUpdates));
+					break;
+				case nameof(FilesMaxUpdateService.IsUpdateAvailable):
+				case nameof(FilesMaxUpdateService.LatestVersion):
+					OnPropertyChanged(nameof(IsUpdateAvailable));
+					OnPropertyChanged(nameof(UpdateActionButtonText));
+					break;
+			}
 		}
 
 		// Methods
+
+		private async Task DoCheckOrDownloadUpdateAsync()
+		{
+			if (UpdateService.IsUpdateAvailable)
+			{
+				await UpdateService.DownloadUpdatesAsync();
+				return;
+			}
+
+			await UpdateService.CheckForUpdatesManualAsync();
+			if (UpdateService.IsUpdateAvailable)
+				await UpdateService.DownloadUpdatesAsync();
+		}
+
+		private async Task DoViewChangelogAsync()
+		{
+			var items = await UpdateService.FetchChangelogAsync();
+			if (MainWindow.Instance.Content?.XamlRoot is not { } xamlRoot)
+				return;
+
+			var sb = new StringBuilder();
+			if (items.Count == 0)
+			{
+				sb.AppendLine("暂时无法获取更新日志，请稍后重试。");
+			}
+			else
+			{
+				foreach (var item in items)
+				{
+					var datePart = string.IsNullOrWhiteSpace(item.PublishedAt) ? string.Empty : $"  ({item.PublishedAt})";
+					sb.AppendLine($"v{item.Version}{datePart}");
+					sb.AppendLine(string.IsNullOrWhiteSpace(item.Changelog) ? "常规更新与优化" : item.Changelog.Trim());
+					sb.AppendLine();
+				}
+			}
+
+			var dialog = new ContentDialog
+			{
+				XamlRoot = xamlRoot,
+				Title = "Files Max 更新日志",
+				Content = new ScrollViewer
+				{
+					MaxHeight = 360,
+					Content = new TextBlock
+					{
+						Text = sb.ToString().TrimEnd(),
+						TextWrapping = TextWrapping.Wrap,
+						IsTextSelectionEnabled = true,
+					},
+				},
+				CloseButtonText = "关闭",
+				DefaultButton = ContentDialogButton.Close,
+			};
+
+			await dialog.TryShowAsync();
+		}
 
 		private async Task<bool> OpenLogLocation()
 		{
@@ -111,39 +205,14 @@ namespace Files.App.ViewModels.Settings
 			return true;
 		}
 
-		public Task DoOpenDocumentation()
+		public Task DoOpenFilesMaxRepo()
 		{
-			return Launcher.LaunchUriAsync(new Uri(Constants.ExternalUrl.DocumentationUrl)).AsTask();
+			return Launcher.LaunchUriAsync(new Uri(Constants.ExternalUrl.FilesMaxRepoUrl)).AsTask();
 		}
 
-		public Task DoOpenDiscord()
-		{
-			return Launcher.LaunchUriAsync(new Uri(Constants.ExternalUrl.DiscordUrl)).AsTask();
-		}
-
-		public Task DoSubmitFeatureRequest()
-		{
-			return Launcher.LaunchUriAsync(new Uri(Constants.ExternalUrl.FeatureRequestUrl)).AsTask();
-		}
-
-		public Task DoSubmitBugReport()
-		{
-			return Launcher.LaunchUriAsync(new Uri($"{Constants.ExternalUrl.BugReportUrl}&{GetVersionsQueryString()}")).AsTask();
-		}
-
-		public Task DoOpenGitHubRepo()
+		public Task DoOpenOriginalFilesRepo()
 		{
 			return Launcher.LaunchUriAsync(new Uri(Constants.ExternalUrl.GitHubRepoUrl)).AsTask();
-		}
-
-		public Task DoOpenPrivacyPolicy()
-		{
-			return Launcher.LaunchUriAsync(new Uri(Constants.ExternalUrl.PrivacyPolicyUrl)).AsTask();
-		}
-
-		public Task DoOpenCrowdin()
-		{
-			return Launcher.LaunchUriAsync(new Uri(Constants.ExternalUrl.CrowdinUrl)).AsTask();
 		}
 
 		public void CopyAppVersion()
@@ -168,45 +237,15 @@ namespace Files.App.ViewModels.Settings
 			});
 		}
 
-		public void CopyUserID()
-		{
-			SafetyExtensions.IgnoreExceptions(() =>
-			{
-				DataPackage dataPackage = new DataPackage();
-				dataPackage.RequestedOperation = DataPackageOperation.Copy;
-				dataPackage.SetText(GetUserID());
-				Clipboard.SetContent(dataPackage);
-			});
-		}
-
-		public Task SupportUs()
-		{
-			return Launcher.LaunchUriAsync(new Uri(Constants.ExternalUrl.SupportUsUrl)).AsTask();
-		}
-
 		public string GetAppVersion()
 		{
-			return $"{AppVersion.Major}.{AppVersion.Minor}.{AppVersion.Build}.{AppVersion.Revision}";
+			return $"{AppVersion.Major}.{AppVersion.Minor}.{AppVersion.Build}";
 		}
 
 		public string GetWindowsVersion()
 		{
 			ulong v = ulong.Parse(Windows.System.Profile.AnalyticsInfo.VersionInfo.DeviceFamilyVersion);
 			return $"{(v >> 48) & 0xFFFF}.{(v >> 32) & 0xFFFF}.{(v >> 16) & 0xFFFF}.{v & 0xFFFF}";
-		}
-
-		public string GetUserID()
-		{
-			return GeneralSettingsService.UserId;
-		}
-
-		public string GetVersionsQueryString()
-		{
-			var query = System.Web.HttpUtility.ParseQueryString(string.Empty);
-			query["files_version"] = GetAppVersion();
-			query["windows_version"] = GetWindowsVersion();
-			query["user_id"] = GetUserID();
-			return query.ToString() ?? string.Empty;
 		}
 	}
 }

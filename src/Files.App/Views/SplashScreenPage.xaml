@@ -21,7 +21,7 @@
 				x:Name="SplashScreenImage"
 				ImageFailed="Image_ImageFailed"
 				ImageOpened="Image_ImageOpened"
-				Source="\Assets\AppTiles\Dev\SplashScreen.png" />
+				Source="\Assets\AppTiles\Release\SplashScreen.png" />
 		</Viewbox>
 
 		<!--  Branch Label  -->
@@ -34,7 +34,7 @@
 			Foreground="{ThemeResource TextFillColorTertiaryBrush}"
 			LineHeight="32">
 			<Run FontWeight="SemiBold" Text="Files" />
-			<Run FontWeight="SemiLight" Text="{x:Bind BranchLabel, Mode=OneTime}" />
+			<Run FontWeight="SemiLight" Text="Max" />
 		</TextBlock>
 
 		<!--  Loading Indicator  -->

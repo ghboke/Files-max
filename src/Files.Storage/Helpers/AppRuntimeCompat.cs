@@ -60,7 +60,7 @@ namespace Files.Storage
 
 				var version = Assembly.GetEntryAssembly()?.GetName().Version;
 				if (version is null || (version.Major == 0 && version.Minor == 0 && version.Build <= 0))
-					return new PackageVersion { Major = 4, Minor = 4, Build = 2, Revision = 0 };
+					return new PackageVersion { Major = 1, Minor = 0, Build = 0, Revision = 0 };
 
 				return new PackageVersion
 				{

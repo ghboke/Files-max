@@ -9,6 +9,9 @@
         <TargetFramework>$(WindowsTargetFramework)</TargetFramework>
         <OutputType>WinExe</OutputType>
         <AssemblyName>Files</AssemblyName>
+        <Version>1.0.0</Version>
+        <AssemblyVersion>1.0.0.0</AssemblyVersion>
+        <FileVersion>1.0.0.0</FileVersion>
         <DefaultLanguage>en-US</DefaultLanguage>
         <AppxBundleAutoResourcePackageQualifiers>Scale|DXFeatureLevel</AppxBundleAutoResourcePackageQualifiers>
         <AppxDefaultResourceQualifiers>Language=en-US;af;ar;be-BY;bg;ca;cs-CZ;da;de-DE;el;en-GB;es-ES;es-419;fa-IR;fi-FI;fil-PH;fr-FR;he-IL;hi-IN;hr-HR;hu-HU;hy-AM;id-ID;it-IT;ja-JP;ka;km-KH;ko-KR;lt-LT;lv-LV;ms-MY;nb-NO;nl-NL;pl-PL;pt-BR;pt-PT;ro-RO;ru-RU;sk-SK;sq-AL;sr-Cyrl;sv-SE;ta;th-TH;tr-TR;uk-UA;vi;zh-Hans;zh-Hant</AppxDefaultResourceQualifiers>
@@ -39,7 +42,7 @@
         <PublishReadyToRun Condition="'$(Configuration)' == 'Debug'">False</PublishReadyToRun>
         <PublishReadyToRun Condition="'$(Configuration)' != 'Debug'">True</PublishReadyToRun>
         <PublishReadyToRunComposite Condition="'$(Configuration)' != 'Debug'">True</PublishReadyToRunComposite>
-        <ApplicationIcon>Assets\AppTiles\Dev\Logo.ico</ApplicationIcon>
+        <ApplicationIcon>Assets\AppTiles\Release\Logo.ico</ApplicationIcon>
         <IsTrimmable>true</IsTrimmable>
         <IsAotCompatible>true</IsAotCompatible>
         <IlcGenerateMstatFile>true</IlcGenerateMstatFile>
@@ -249,10 +252,10 @@
                 !$([System.String]::Copy('%(RelativePath)').StartsWith('zh-CN\', StringComparison.OrdinalIgnoreCase)) and
                 !$([System.String]::Copy('%(RelativePath)').StartsWith('zh-TW\', StringComparison.OrdinalIgnoreCase)) and
                 !$([System.String]::Copy('%(RelativePath)').StartsWith('en-us\', StringComparison.OrdinalIgnoreCase))" />
-            <!-- Keep only Dev Logo.ico and SplashScreen assets under Assets\AppTiles -->
+            <!-- Keep only Release Logo.ico and SplashScreen assets under Assets\AppTiles -->
             <_UnpackagedExclude Include="@(ResolvedFileToPublish)" Condition="$([System.String]::Copy('%(RelativePath)').StartsWith('Assets\AppTiles\', StringComparison.OrdinalIgnoreCase)) and
-                '%(RelativePath)' != 'Assets\AppTiles\Dev\Logo.ico' and
-                !$([System.String]::Copy('%(RelativePath)').StartsWith('Assets\AppTiles\Dev\SplashScreen', StringComparison.OrdinalIgnoreCase))" />
+                '%(RelativePath)' != 'Assets\AppTiles\Release\Logo.ico' and
+                !$([System.String]::Copy('%(RelativePath)').StartsWith('Assets\AppTiles\Release\SplashScreen', StringComparison.OrdinalIgnoreCase))" />
             <ResolvedFileToPublish Remove="@(_UnpackagedExclude)" />
         </ItemGroup>
     </Target>

@@ -87,12 +87,7 @@ namespace Files.App.Helpers
 		public static string AppIconPath => _appIconPath.Value;
 
 		private static readonly Lazy<string> _appIconPath = new(() =>
-			SystemIO.Path.Combine(AppRuntimeCompat.InstalledPath, AppEnvironment switch
-			{
-				AppEnvironment.Dev => Constants.AssetPaths.DevLogo,
-				AppEnvironment.SideloadPreview or AppEnvironment.StorePreview => Constants.AssetPaths.PreviewLogo,
-				_ => Constants.AssetPaths.StableLogo
-			}));
+			SystemIO.Path.Combine(AppRuntimeCompat.InstalledPath, Constants.AssetPaths.StableLogo));
 
 		/// <summary>
 		/// Initializes the app components.
@@ -381,12 +376,13 @@ namespace Files.App.Helpers
 					.AddSingleton(appModel);
 
 			// Conditional DI
+			services.AddSingleton<FilesMaxUpdateService>();
 			if (AppEnvironment is AppEnvironment.SideloadPreview or AppEnvironment.SideloadStable)
 				services.AddSingleton<IUpdateService, SideloadUpdateService>();
 			else if (AppEnvironment is AppEnvironment.StorePreview or AppEnvironment.StoreStable)
 				services.AddSingleton<IUpdateService, StoreUpdateService>();
 			else
-				services.AddSingleton<IUpdateService, DummyUpdateService>();
+				services.AddSingleton<IUpdateService>(sp => sp.GetRequiredService<FilesMaxUpdateService>());
 
 			return services.BuildServiceProvider();
 		}

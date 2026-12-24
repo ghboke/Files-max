@@ -169,6 +169,8 @@ namespace Files.App
 
 		public static class ExternalUrl
 		{
+			public const string FilesMaxRepoUrl = @"https://github.com/ghboke/Files-max";
+			public const string GitHubReleasesUrl = @"https://github.com/ghboke/Files-max/releases/latest";
 			public const string GitHubRepoUrl = @"https://github.com/files-community/Files";
 			public const string DocumentationUrl = @"https://files.community/docs";
 			public const string DiscordUrl = @"https://discord.gg/files";

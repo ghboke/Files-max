@@ -41,42 +41,62 @@
 						<MenuFlyout>
 							<MenuFlyoutItem Command="{x:Bind ViewModel.CopyAppVersionCommand}" Text="{helpers:ResourceString Name=AppVersion}" />
 							<MenuFlyoutItem Command="{x:Bind ViewModel.CopyWindowsVersionCommand}" Text="{helpers:ResourceString Name=WindowsVersion}" />
-							<MenuFlyoutItem Command="{x:Bind ViewModel.CopyUserIDCommand}" Text="{helpers:ResourceString Name=UserID}" />
 						</MenuFlyout>
 					</Button.Flyout>
 				</Button>
 			</wctcontrols:SettingsCard>
 
-			<!--  GitHub Sponsor  -->
+			<!--  Check For Updates  -->
 			<wctcontrols:SettingsCard
-				Command="{x:Bind ViewModel.SupportUsCommand}"
-				Header="{helpers:ResourceString Name=SponsorUsOnGitHub}"
-				IsClickEnabled="True">
+				HorizontalAlignment="Stretch"
+				Description="{x:Bind ViewModel.UpdateStatusMessage, Mode=OneWay}"
+				Header="软件更新">
 				<wctcontrols:SettingsCard.HeaderIcon>
-					<FontIcon Glyph="&#xEB51;" />
+					<FontIcon Glyph="&#xE895;" />
 				</wctcontrols:SettingsCard.HeaderIcon>
-
-				<wctcontrols:SettingsCard.ActionIcon>
-					<FontIcon Glyph="&#xE8A7;" />
-				</wctcontrols:SettingsCard.ActionIcon>
+				<StackPanel Orientation="Horizontal" Spacing="8">
+					<ProgressRing
+						Width="20"
+						Height="20"
+						IsActive="{x:Bind ViewModel.IsCheckingUpdate, Mode=OneWay}"
+						Visibility="{x:Bind ViewModel.IsCheckingUpdate, Mode=OneWay}" />
+					<Button
+						Command="{x:Bind ViewModel.ViewChangelogCommand}"
+						Content="更新日志"
+						Visibility="{x:Bind ViewModel.CanShowChangelog, Mode=OneWay}" />
+					<Button
+						Command="{x:Bind ViewModel.CheckForUpdatesCommand}"
+						Content="{x:Bind ViewModel.UpdateActionButtonText, Mode=OneWay}"
+						IsEnabled="{x:Bind ViewModel.CanCheckForUpdates, Mode=OneWay}" />
+				</StackPanel>
 			</wctcontrols:SettingsCard>
 
-
-			<!--  Help and support  -->
+			<!--  Project & Open Source  -->
 			<TextBlock
 				Padding="0,16,0,4"
 				FontSize="16"
 				FontWeight="Medium"
-				Text="{helpers:ResourceString Name=HelpAndSupport}" />
+				Text="项目信息" />
 
-			<!--  Documentation  -->
+			<!--  Based on Files Notice  -->
 			<wctcontrols:SettingsCard
 				HorizontalAlignment="Stretch"
-				Command="{x:Bind ViewModel.OpenDocumentationCommand}"
-				Header="{helpers:ResourceString Name=Documentation}"
+				Description="基于开源项目 Files 修改，由果核剥壳维护，新增多宫格（最多 4 窗格独立标签）与极速目录浏览优化。"
+				Header="关于 Files Max">
+				<wctcontrols:SettingsCard.HeaderIcon>
+					<FontIcon Glyph="&#xE74C;" />
+				</wctcontrols:SettingsCard.HeaderIcon>
+			</wctcontrols:SettingsCard>
+
+			<!--  Files Max GitHub Repo  -->
+			<wctcontrols:SettingsCard
+				HorizontalAlignment="Stretch"
+				Command="{x:Bind ViewModel.OpenFilesMaxRepoCommand}"
+				Description="{x:Bind ViewModel.FilesMaxRepoUrl}"
+				Header="Files Max 项目地址"
 				IsClickEnabled="True">
 				<wctcontrols:SettingsCard.HeaderIcon>
-					<FontIcon Glyph="&#xE736;" />
+					<FontIcon Glyph="&#xE774;" />
 				</wctcontrols:SettingsCard.HeaderIcon>
 
 				<wctcontrols:SettingsCard.ActionIcon>
@@ -84,50 +104,21 @@
 				</wctcontrols:SettingsCard.ActionIcon>
 			</wctcontrols:SettingsCard>
 
-			<!--  Questions & discussions  -->
+			<!--  Original Files GitHub Repo  -->
 			<wctcontrols:SettingsCard
 				HorizontalAlignment="Stretch"
-				Command="{x:Bind ViewModel.OpenDiscordCommand}"
-				Header="{helpers:ResourceString Name=QuestionsAndDiscussions}"
+				Command="{x:Bind ViewModel.OpenOriginalFilesRepoCommand}"
+				Description="{x:Bind ViewModel.OriginalFilesRepoUrl}"
+				Header="原版 Files 项目地址"
 				IsClickEnabled="True">
 				<wctcontrols:SettingsCard.HeaderIcon>
-					<FontIcon Glyph="&#xE8F2;" />
+					<FontIcon Glyph="&#xE943;" />
 				</wctcontrols:SettingsCard.HeaderIcon>
 
 				<wctcontrols:SettingsCard.ActionIcon>
 					<FontIcon Glyph="&#xE8A7;" />
 				</wctcontrols:SettingsCard.ActionIcon>
 			</wctcontrols:SettingsCard>
-
-			<!--  Feedback  -->
-			<wctcontrols:SettingsExpander HorizontalAlignment="Stretch" Header="{helpers:ResourceString Name=Feedback}">
-				<wctcontrols:SettingsExpander.HeaderIcon>
-					<FontIcon Glyph="&#xED15;" />
-				</wctcontrols:SettingsExpander.HeaderIcon>
-				<wctcontrols:SettingsExpander.Items>
-					<!--  Submit feature request  -->
-					<wctcontrols:SettingsCard
-						HorizontalAlignment="Stretch"
-						Command="{x:Bind ViewModel.SubmitFeatureRequestCommand}"
-						Header="{helpers:ResourceString Name=SubmitFeatureRequest}"
-						IsClickEnabled="True">
-						<wctcontrols:SettingsCard.ActionIcon>
-							<FontIcon Glyph="&#xE8A7;" />
-						</wctcontrols:SettingsCard.ActionIcon>
-					</wctcontrols:SettingsCard>
-
-					<!--  Submit bug report  -->
-					<wctcontrols:SettingsCard
-						HorizontalAlignment="Stretch"
-						Command="{x:Bind ViewModel.SubmitBugReportCommand}"
-						Header="{helpers:ResourceString Name=SubmitBugReport}"
-						IsClickEnabled="True">
-						<wctcontrols:SettingsCard.ActionIcon>
-							<FontIcon Glyph="&#xE8A7;" />
-						</wctcontrols:SettingsCard.ActionIcon>
-					</wctcontrols:SettingsCard>
-				</wctcontrols:SettingsExpander.Items>
-			</wctcontrols:SettingsExpander>
 
 			<!--  Open Log File Location  -->
 			<wctcontrols:SettingsCard
@@ -137,29 +128,6 @@
 				IsClickEnabled="True">
 				<wctcontrols:SettingsCard.HeaderIcon>
 					<FontIcon Glyph="&#xE838;" />
-				</wctcontrols:SettingsCard.HeaderIcon>
-
-				<wctcontrols:SettingsCard.ActionIcon>
-					<FontIcon Glyph="&#xE8A7;" />
-				</wctcontrols:SettingsCard.ActionIcon>
-			</wctcontrols:SettingsCard>
-
-
-			<!--  Open Source  -->
-			<TextBlock
-				Padding="0,16,0,4"
-				FontSize="16"
-				FontWeight="Medium"
-				Text="{helpers:ResourceString Name=OpenSource}" />
-
-			<!--  Translate  -->
-			<wctcontrols:SettingsCard
-				HorizontalAlignment="Stretch"
-				Command="{x:Bind ViewModel.OpenCrowdinCommand}"
-				Header="{helpers:ResourceString Name=ImproveTranslation}"
-				IsClickEnabled="True">
-				<wctcontrols:SettingsCard.HeaderIcon>
-					<FontIcon Glyph="&#xF2B7;" />
 				</wctcontrols:SettingsCard.HeaderIcon>
 
 				<wctcontrols:SettingsCard.ActionIcon>
@@ -197,36 +165,6 @@
 					</Grid>
 				</wctcontrols:SettingsExpander.ItemsHeader>
 			</wctcontrols:SettingsExpander>
-
-			<!--  Open GitHub repo  -->
-			<wctcontrols:SettingsCard
-				HorizontalAlignment="Stretch"
-				Command="{x:Bind ViewModel.OpenGitHubRepoCommand}"
-				Header="{helpers:ResourceString Name=OpenGitHubRepo}"
-				IsClickEnabled="True">
-				<wctcontrols:SettingsCard.HeaderIcon>
-					<FontIcon Glyph="&#xE774;" />
-				</wctcontrols:SettingsCard.HeaderIcon>
-
-				<wctcontrols:SettingsCard.ActionIcon>
-					<FontIcon Glyph="&#xE8A7;" />
-				</wctcontrols:SettingsCard.ActionIcon>
-			</wctcontrols:SettingsCard>
-
-			<!--  Privacy  -->
-			<wctcontrols:SettingsCard
-				HorizontalAlignment="Stretch"
-				Command="{x:Bind ViewModel.OpenPrivacyPolicyCommand}"
-				Header="{helpers:ResourceString Name=Privacy}"
-				IsClickEnabled="True">
-				<wctcontrols:SettingsCard.HeaderIcon>
-					<FontIcon Glyph="&#xE72E;" />
-				</wctcontrols:SettingsCard.HeaderIcon>
-
-				<wctcontrols:SettingsCard.ActionIcon>
-					<FontIcon Glyph="&#xE8A7;" />
-				</wctcontrols:SettingsCard.ActionIcon>
-			</wctcontrols:SettingsCard>
 		</StackPanel>
 	</Grid>
 </Page>
