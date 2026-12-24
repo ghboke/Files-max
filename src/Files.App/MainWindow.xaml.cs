@@ -507,9 +507,14 @@ namespace Files.App
 			var droppedPaths = new List<string>();
 			System.Drawing.Point dropPointPx = default;
 
+			var mainHwnd = new HWND(WindowHandle);
 			try
 			{
-				Windows.Win32.PInvoke.DragQueryPoint(hDrop, out dropPointPx);
+				if (Windows.Win32.PInvoke.GetCursorPos(out var screenPt) && Windows.Win32.PInvoke.ScreenToClient(mainHwnd, ref screenPt))
+					dropPointPx = screenPt;
+				else
+					Windows.Win32.PInvoke.DragQueryPoint(hDrop, out dropPointPx);
+
 				uint count = Windows.Win32.PInvoke.DragQueryFile(hDrop, uint.MaxValue, Span<char>.Empty);
 				for (uint i = 0; i < count; i++)
 				{

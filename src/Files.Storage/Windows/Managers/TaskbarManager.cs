@@ -20,10 +20,8 @@ namespace Files.Storage
 			Guid CLSID_TaskbarList = typeof(TaskbarList).GUID;
 			HRESULT hr = PInvoke.CoCreateInstance(CLSID_TaskbarList, null, CLSCTX.CLSCTX_INPROC_SERVER, out ITaskbarList3? pTaskbarList);
 
-			if (hr.ThrowIfFailedOnDebug().Succeeded)
-				hr = pTaskbarList!.HrInit().ThrowIfFailedOnDebug();
-
-			taskbarList = pTaskbarList;
+			if (hr.Succeeded && pTaskbarList is not null && pTaskbarList.HrInit().Succeeded)
+				taskbarList = pTaskbarList;
 		}
 
 		public HRESULT SetProgressValue(HWND hwnd, ulong ullCompleted, ulong ullTotal)

@@ -120,23 +120,34 @@ namespace Files.App.Utils.Shell
 					return 0;
 
 				IDataObject dataObject = Create(items);
-				try
+				var hdropFormat = new FORMATETC
 				{
-					SetFileDropList(dataObject, paths);
-				}
-				catch
+					cfFormat = CfHDrop,
+					dwAspect = (uint)DVASPECT.DVASPECT_CONTENT,
+					lindex = -1,
+					tymed = (uint)TYMED.TYMED_HGLOBAL,
+				};
+				if (dataObject.QueryGetData(hdropFormat).Failed)
 				{
+					try
+					{
+						SetFileDropList(dataObject, paths);
+					}
+					catch
+					{
+					}
 				}
 
 				// WinUI 3 STA calls RoInitialize, not OleInitialize; OLE drag-drop requires OleInitialize on this thread.
 				var oleHr = PInvoke.OleInitialize(null);
+				AttachDragImage(dataObject, paths);
 				PInvoke.ReleaseCapture();
 
 				const Windows.Win32.System.Ole.DROPEFFECT allowedEffects =
 					Windows.Win32.System.Ole.DROPEFFECT.DROPEFFECT_COPY |
 					Windows.Win32.System.Ole.DROPEFFECT.DROPEFFECT_MOVE |
 					Windows.Win32.System.Ole.DROPEFFECT.DROPEFFECT_LINK;
-				var hr = PInvoke.SHDoDragDrop(ownerHwnd, dataObject, null, allowedEffects, out var performedEffect);
+				var hr = PInvoke.SHDoDragDrop(HWND.Null, dataObject, null, allowedEffects, out var performedEffect);
 				if (hr.Failed)
 					App.Logger.LogWarning("ElevatedDrag: OleInit=0x{OleHr:X8}, SHDoDragDrop failed with HRESULT 0x{Hr:X8}", (uint)oleHr.Value, (uint)hr.Value);
 				return (uint)performedEffect;
@@ -145,6 +156,81 @@ namespace Files.App.Utils.Shell
 			{
 				foreach (ShellItem item in items)
 					item.Dispose();
+			}
+		}
+
+		private static void AttachDragImage(IDataObject dataObject, IReadOnlyList<string> paths)
+		{
+			if (paths.Count == 0)
+				return;
+
+			try
+			{
+				var clsidDragDropHelper = new Guid("4657278A-411B-11d2-839A-00C04FD918D0");
+				if (PInvoke.CoCreateInstance(clsidDragDropHelper, null, CLSCTX.CLSCTX_INPROC_SERVER, out IDragSourceHelper2? helper).Failed || helper is null)
+					return;
+
+				helper.SetFlags(1 /* DSH_ALLOWDROPDESCRIPTIONTEXT */);
+
+				var shfi = new SHFILEINFOW();
+				nuint infoRes;
+				fixed (char* pPath = paths[0])
+				{
+					infoRes = PInvoke.SHGetFileInfo(
+						pPath,
+						default,
+						&shfi,
+						(uint)sizeof(SHFILEINFOW),
+						SHGFI_FLAGS.SHGFI_ICON | SHGFI_FLAGS.SHGFI_LARGEICON);
+				}
+
+				if (infoRes == 0 || shfi.hIcon.IsNull)
+					return;
+
+				try
+				{
+					using var bmp = new System.Drawing.Bitmap(64, 64, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+					using (var g = System.Drawing.Graphics.FromImage(bmp))
+					{
+						g.Clear(System.Drawing.Color.Magenta);
+						using var icon = System.Drawing.Icon.FromHandle(shfi.hIcon);
+						g.DrawIcon(icon, new System.Drawing.Rectangle(8, 8, 48, 48));
+
+						if (paths.Count > 1)
+						{
+							var badgeText = paths.Count.ToString();
+							using var font = new System.Drawing.Font("Segoe UI", 9f, System.Drawing.FontStyle.Bold);
+							using var bgBrush = new System.Drawing.SolidBrush(System.Drawing.Color.FromArgb(0, 120, 212));
+							using var fgBrush = new System.Drawing.SolidBrush(System.Drawing.Color.White);
+							var textSize = g.MeasureString(badgeText, font);
+							var badgeW = Math.Max(18f, textSize.Width + 6f);
+							var badgeH = 18f;
+							var badgeRect = new System.Drawing.RectangleF(64f - badgeW - 2f, 64f - badgeH - 2f, badgeW, badgeH);
+							g.FillRectangle(bgBrush, badgeRect);
+							g.DrawString(badgeText, font, fgBrush, badgeRect.X + (badgeW - textSize.Width) / 2f, badgeRect.Y + (badgeH - textSize.Height) / 2f);
+						}
+					}
+
+					var hBitmap = new Windows.Win32.Graphics.Gdi.HBITMAP(bmp.GetHbitmap());
+					var sdi = new SHDRAGIMAGE
+					{
+						sizeDragImage = new System.Drawing.Size(64, 64),
+						ptOffset = new System.Drawing.Point(32, 32),
+						hbmpDragImage = hBitmap,
+						crColorKey = new COLORREF(0x00FF00FF),
+					};
+
+					if (helper.InitializeFromBitmap(sdi, dataObject).Failed)
+						PInvoke.DeleteObject(new Windows.Win32.Graphics.Gdi.HGDIOBJ(hBitmap.Value));
+				}
+				finally
+				{
+					PInvoke.DestroyIcon(shfi.hIcon);
+				}
+			}
+			catch (Exception ex)
+			{
+				App.Logger.LogDebug(ex, "AttachDragImage skipped.");
 			}
 		}
 

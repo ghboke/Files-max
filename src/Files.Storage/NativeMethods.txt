@@ -468,3 +468,7 @@ RevokeDragDrop
 SHDoDragDrop
 OleInitialize
 ReleaseCapture
+ScreenToClient
+IDragSourceHelper2
+SHDRAGIMAGE
+DestroyIcon
