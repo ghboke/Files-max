@@ -306,38 +306,24 @@
 					IsHitTestVisible="False"
 					Text="Files Max" />
 
-				<!--  Main Menu Button placed directly to the left of Minimize button, matching native Win11 caption button metrics & hover colors  -->
+				<!--  Main Menu Button separated from native caption buttons with clean spacing  -->
 				<Button
 					x:Name="TitleBarMenuButton"
 					Grid.Column="2"
-					Width="46"
-					Height="32"
-					Margin="0"
+					Width="34"
+					Height="26"
+					Margin="0,0,10,0"
 					Padding="0"
 					HorizontalAlignment="Center"
-					VerticalAlignment="Top"
+					VerticalAlignment="Center"
 					Background="Transparent"
 					BorderThickness="0"
-					CornerRadius="0"
+					CornerRadius="4"
 					IsTabStop="False"
 					Loaded="TitleBarMenuButton_Loaded"
-					PointerEntered="TitleBarMenuButton_PointerEntered"
 					ToolTipService.Placement="Bottom"
 					ToolTipService.ToolTip="菜单">
-					<Button.Resources>
-						<SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="{ThemeResource SystemBaseLowColor}" />
-						<SolidColorBrush x:Key="ButtonBackgroundPressed" Color="{ThemeResource SystemBaseMediumLowColor}" />
-						<SolidColorBrush x:Key="ButtonBorderBrushPointerOver" Color="Transparent" />
-						<SolidColorBrush x:Key="ButtonBorderBrushPressed" Color="Transparent" />
-						<SolidColorBrush x:Key="ButtonForeground" Color="{ThemeResource SystemBaseHighColor}" />
-						<SolidColorBrush x:Key="ButtonForegroundPointerOver" Color="{ThemeResource SystemBaseHighColor}" />
-						<SolidColorBrush x:Key="ButtonForegroundPressed" Color="{ThemeResource SystemBaseHighColor}" />
-					</Button.Resources>
-					<FontIcon
-						Margin="0,0,0,3"
-						VerticalAlignment="Center"
-						FontSize="12"
-						Glyph="&#xE700;" />
+					<FontIcon FontSize="12" Glyph="&#xE700;" />
 					<Button.Flyout>
 						<MenuFlyout
 							x:Name="TitleBarMenuFlyout"
