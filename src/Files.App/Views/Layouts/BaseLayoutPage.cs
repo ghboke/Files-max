@@ -368,6 +368,7 @@ namespace Files.App.Views.Layouts
 
 		// Methods
 
+		private PointerEventHandler? _elevatedDragPointerPressedHandler;
 		private PointerEventHandler? _elevatedDragPointerMovedHandler;
 		private PointerEventHandler? _elevatedDragPointerReleasedHandler;
 		private ListedItem? _pendingNativeDragItem;
@@ -379,8 +380,10 @@ namespace Files.App.Views.Layouts
 			ItemManipulationModel.RefreshItemsOpacityInvoked += ItemManipulationModel_RefreshItemsOpacityInvoked;
 			if (!AllowItemDrag)
 			{
+				_elevatedDragPointerPressedHandler ??= new PointerEventHandler(ElevatedDrag_PointerPressed);
 				_elevatedDragPointerMovedHandler ??= new PointerEventHandler(ElevatedDrag_PointerMoved);
 				_elevatedDragPointerReleasedHandler ??= new PointerEventHandler(ElevatedDrag_PointerReleased);
+				AddHandler(UIElement.PointerPressedEvent, _elevatedDragPointerPressedHandler, true);
 				AddHandler(UIElement.PointerMovedEvent, _elevatedDragPointerMovedHandler, true);
 				AddHandler(UIElement.PointerReleasedEvent, _elevatedDragPointerReleasedHandler, true);
 				AddHandler(UIElement.PointerCanceledEvent, _elevatedDragPointerReleasedHandler, true);
@@ -390,6 +393,8 @@ namespace Files.App.Views.Layouts
 		private void UnhookBaseEvents()
 		{
 			ItemManipulationModel.RefreshItemsOpacityInvoked -= ItemManipulationModel_RefreshItemsOpacityInvoked;
+			if (_elevatedDragPointerPressedHandler is not null)
+				RemoveHandler(UIElement.PointerPressedEvent, _elevatedDragPointerPressedHandler);
 			if (_elevatedDragPointerMovedHandler is not null)
 				RemoveHandler(UIElement.PointerMovedEvent, _elevatedDragPointerMovedHandler);
 			if (_elevatedDragPointerReleasedHandler is not null)
@@ -1739,22 +1744,48 @@ namespace Files.App.Views.Layouts
 			{
 				selectorItem.IsSelected = true;
 			}
+		}
 
-			if (!AllowItemDrag &&
-				!IsRenamingItem &&
-				!isDraggingSelectionRectangle &&
-				e.Pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Mouse &&
-				e.GetCurrentPoint(selectorItem).Properties.IsLeftButtonPressed &&
-				!e.KeyModifiers.HasFlag(VirtualKeyModifiers.Control))
+		private void ElevatedDrag_PointerPressed(object sender, PointerRoutedEventArgs e)
+		{
+			_pendingNativeDragItem = null;
+
+			if (AllowItemDrag || IsRenamingItem || isDraggingSelectionRectangle || itemDragging)
+				return;
+
+			if (e.Pointer.PointerDeviceType != Microsoft.UI.Input.PointerDeviceType.Mouse)
+				return;
+
+			var pt = e.GetCurrentPoint(null);
+			if (!pt.Properties.IsLeftButtonPressed || e.KeyModifiers.HasFlag(VirtualKeyModifiers.Control))
+				return;
+
+			// Walk up from OriginalSource to find the clicked ListViewItem/GridViewItem container.
+			// ListViewItem marks PointerPressed Handled=true internally, so this runs via handledEventsToo=true.
+			DependencyObject? current = e.OriginalSource as DependencyObject;
+			SelectorItem? selectorItem = null;
+			while (current is not null)
 			{
-				_pendingNativeDragItem = GetItemFromElement(selectorItem);
-				_pendingNativeDragOrigin = e.GetCurrentPoint(null).Position;
-				_pendingNativeDragPointerId = e.Pointer.PointerId;
+				if (current is TextBox or ScrollBar or Thumb)
+					return;
+				if (current is SelectorItem si)
+				{
+					selectorItem = si;
+					break;
+				}
+				current = VisualTreeHelper.GetParent(current);
 			}
-			else
-			{
-				_pendingNativeDragItem = null;
-			}
+
+			if (selectorItem is null)
+				return;
+
+			var item = GetItemFromElement(selectorItem);
+			if (item is null)
+				return;
+
+			_pendingNativeDragItem = item;
+			_pendingNativeDragOrigin = pt.Position;
+			_pendingNativeDragPointerId = e.Pointer.PointerId;
 		}
 
 		private void ElevatedDrag_PointerMoved(object sender, PointerRoutedEventArgs e)
@@ -1820,6 +1851,8 @@ namespace Files.App.Views.Layouts
 			MainWindow.Instance.SetCanWindowToFront(false);
 			try
 			{
+				ReleasePointerCaptures();
+				ItemsControl?.ReleasePointerCaptures();
 				ShellDataObject.DoFileDragDrop(new(MainWindow.Instance.WindowHandle), paths);
 			}
 			catch (Exception ex)

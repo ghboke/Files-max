@@ -1,6 +1,7 @@
 // Copyright (c) Files Community
 // Licensed under the MIT License.
 
+using Microsoft.Extensions.Logging;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.Marshalling;
 using Windows.Win32;
@@ -119,13 +120,24 @@ namespace Files.App.Utils.Shell
 					return 0;
 
 				IDataObject dataObject = Create(items);
-				SetFileDropList(dataObject, paths);
+				try
+				{
+					SetFileDropList(dataObject, paths);
+				}
+				catch
+				{
+				}
+
+				// WinUI 3 STA calls RoInitialize, not OleInitialize; OLE drag-drop requires OleInitialize on this thread.
+				PInvoke.OleInitialize(null);
 
 				const Windows.Win32.System.Ole.DROPEFFECT allowedEffects =
 					Windows.Win32.System.Ole.DROPEFFECT.DROPEFFECT_COPY |
 					Windows.Win32.System.Ole.DROPEFFECT.DROPEFFECT_MOVE |
 					Windows.Win32.System.Ole.DROPEFFECT.DROPEFFECT_LINK;
-				PInvoke.SHDoDragDrop(ownerHwnd, dataObject, null, allowedEffects, out var performedEffect);
+				var hr = PInvoke.SHDoDragDrop(ownerHwnd, dataObject, null, allowedEffects, out var performedEffect);
+				if (hr.Failed)
+					App.Logger.LogWarning("SHDoDragDrop failed with HRESULT 0x{Hr:X8}", (uint)hr.Value);
 				return (uint)performedEffect;
 			}
 			finally

@@ -466,3 +466,4 @@ DragFinish
 ChangeWindowMessageFilterEx
 RevokeDragDrop
 SHDoDragDrop
+OleInitialize
