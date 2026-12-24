@@ -254,35 +254,75 @@ namespace Files.App.Views.Layouts
 				_ = ReloadItemIconsAsync();
 		}
 
-		public override bool TryRestoreScrollPosition(double verticalOffset)
+		private int _scrollRestoreVersion;
+
+		public override bool TryRestoreScrollPosition(string? anchorItemPath, double anchorViewportY, double fallbackOffset)
 		{
 			if (ContentScroller is not { } scroller)
-				return false;
-
-			FileList.UpdateLayout();
-			var targetOffset = Math.Min(verticalOffset, scroller.ScrollableHeight);
-			scroller.ChangeView(null, targetOffset, null, true);
-
-			DispatcherQueue.TryEnqueue(() =>
 			{
-				if (ContentScroller is { } s)
+				ContentScroller = FileList.FindDescendant<ScrollViewer>(x => x.Name == "ScrollViewer");
+				scroller = ContentScroller;
+				if (scroller is null)
+					return false;
+			}
+
+			ListedItem? anchorItem = null;
+			if (!string.IsNullOrEmpty(anchorItemPath) && ParentShellPageInstance?.ShellViewModel is { } svm)
+				anchorItem = svm.FilesAndFolders.FirstOrDefault(x => string.Equals(x.ItemPath, anchorItemPath, StringComparison.OrdinalIgnoreCase));
+
+			var version = ++_scrollRestoreVersion;
+
+			void ApplyRestore()
+			{
+				if (_scrollRestoreVersion != version || ContentScroller is not { } s)
+					return;
+
+				if (anchorItem is not null)
 				{
-					var clamped = Math.Min(verticalOffset, s.ScrollableHeight);
-					if (Math.Abs(s.VerticalOffset - clamped) > 1.0)
-						s.ChangeView(null, clamped, null, true);
+					FileList.ScrollIntoView(anchorItem, ScrollIntoViewAlignment.Leading);
+					FileList.UpdateLayout();
+
+					if (FileList.ContainerFromItem(anchorItem) is FrameworkElement container)
+					{
+						var currentY = container.TransformToVisual(s).TransformPoint(default).Y;
+						var delta = currentY - anchorViewportY;
+						var targetOffset = Math.Clamp(s.VerticalOffset + delta, 0, s.ScrollableHeight);
+						s.ChangeView(null, targetOffset, null, true);
+						return;
+					}
 				}
-			});
+
+				FileList.UpdateLayout();
+				var clamped = Math.Clamp(fallbackOffset, 0, s.ScrollableHeight);
+				s.ChangeView(null, clamped, null, true);
+			}
+
+			ApplyRestore();
+			DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Normal, ApplyRestore);
+			DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, ApplyRestore);
 
 			return true;
 		}
 
 		protected override void OnNavigatingFrom(NavigatingCancelEventArgs e)
 		{
+			_scrollRestoreVersion++;
+
 			if (ParentShellPageInstance is BaseShellPage shellPage &&
-				ContentScroller is { } scroller &&
+				(ContentScroller ?? FileList.FindDescendant<ScrollViewer>(x => x.Name == "ScrollViewer")) is { } scroller &&
 				shellPage.ShellViewModel?.WorkingDirectory is { } currentDir)
 			{
-				shellPage.SaveScrollPosition(currentDir, scroller.VerticalOffset);
+				string? anchorPath = null;
+				double anchorViewportY = 0;
+
+				var candidate = SelectedItems?.LastOrDefault();
+				if (candidate is not null && FileList.ContainerFromItem(candidate) is FrameworkElement container)
+				{
+					anchorPath = candidate.ItemPath;
+					anchorViewportY = container.TransformToVisual(scroller).TransformPoint(default).Y;
+				}
+
+				shellPage.SaveScrollPosition(currentDir, anchorPath, anchorViewportY, scroller.VerticalOffset);
 			}
 
 			base.OnNavigatingFrom(e);

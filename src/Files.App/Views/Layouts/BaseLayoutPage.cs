@@ -505,7 +505,7 @@ namespace Files.App.Views.Layouts
 			}
 		}
 
-		public virtual bool TryRestoreScrollPosition(double verticalOffset) => false;
+		public virtual bool TryRestoreScrollPosition(string? anchorItemPath, double anchorViewportY, double fallbackOffset) => false;
 
 		protected void NotifyPropertyChanged([CallerMemberName] string propertyName = "")
 		{

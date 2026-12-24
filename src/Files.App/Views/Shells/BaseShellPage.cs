@@ -508,9 +508,11 @@ namespace Files.App.Views.Shells
 
 		private volatile CancellationTokenSource? cts;
 
-		private readonly Dictionary<string, double> _savedScrollPositions = new(StringComparer.OrdinalIgnoreCase);
+		internal readonly record struct SavedScrollAnchor(string? AnchorItemPath, double AnchorViewportY, double FallbackOffset);
 
-		internal void SaveScrollPosition(string? path, double verticalOffset)
+		private readonly Dictionary<string, SavedScrollAnchor> _savedScrollPositions = new(StringComparer.OrdinalIgnoreCase);
+
+		internal void SaveScrollPosition(string? path, string? anchorItemPath, double anchorViewportY, double fallbackOffset)
 		{
 			if (string.IsNullOrWhiteSpace(path))
 				return;
@@ -518,16 +520,19 @@ namespace Files.App.Views.Shells
 			var normalized = path.TrimEnd('\\', '/');
 			if (_savedScrollPositions.Count >= 256)
 				_savedScrollPositions.Clear();
-			_savedScrollPositions[normalized] = verticalOffset;
+			_savedScrollPositions[normalized] = new SavedScrollAnchor(anchorItemPath, anchorViewportY, fallbackOffset);
+			ShellViewModel.LogPerf($"[ScrollSave] anchor={anchorItemPath} vpY={anchorViewportY:F1} offset={fallbackOffset:F1} | path={normalized}");
 		}
 
-		internal bool TryGetSavedScrollPosition(string? path, out double verticalOffset)
+		internal bool TryGetSavedScrollPosition(string? path, out SavedScrollAnchor anchor)
 		{
-			verticalOffset = 0;
+			anchor = default;
 			if (string.IsNullOrWhiteSpace(path))
 				return false;
 
-			return _savedScrollPositions.TryGetValue(path.TrimEnd('\\', '/'), out verticalOffset);
+			var found = _savedScrollPositions.TryGetValue(path.TrimEnd('\\', '/'), out anchor);
+			ShellViewModel.LogPerf($"[ScrollLookup] found={found} anchor={anchor.AnchorItemPath} vpY={anchor.AnchorViewportY:F1} offset={anchor.FallbackOffset:F1} | path={path}");
+			return found;
 		}
 
 		// Ensure that the path bar gets updated for user interaction
@@ -807,8 +812,8 @@ namespace Files.App.Views.Shells
 					var restoredScroll = false;
 					if (ContentPage is not null)
 					{
-						if (TryGetSavedScrollPosition(path, out var savedOffset))
-							restoredScroll = ContentPage.TryRestoreScrollPosition(savedOffset);
+						if (TryGetSavedScrollPosition(path, out var savedAnchor))
+							restoredScroll = ContentPage.TryRestoreScrollPosition(savedAnchor.AnchorItemPath, savedAnchor.AnchorViewportY, savedAnchor.FallbackOffset);
 
 						if (!restoredScroll)
 							ContentPage.ItemManipulationModel.ScrollToTop();
