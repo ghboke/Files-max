@@ -344,9 +344,6 @@ namespace Files.App.Utils.Storage
 		)
 		{
 			var sampler = new IntervalSampler(500);
-			// Intermediate flushes merge in sorted, so an early first paint costs no reshuffle later
-			var firstBatchSampler = new IntervalSampler(25);
-			var hasFlushedFirstBatch = false;
 			var tempList = new List<ListedItem>();
 			var count = 0;
 
@@ -427,11 +424,9 @@ namespace Files.App.Utils.Storage
 						break;
 
 					if (intermediateAction is not null &&
-						(hasFlushedFirstBatch
-							? sampler.CheckNow()
-							: tempList.Count > 0 && firstBatchSampler.CheckNow()))
+						tempList.Count >= 1000 &&
+						sampler.CheckNow())
 					{
-						hasFlushedFirstBatch = true;
 						await intermediateAction(tempList);
 
 						// clear the temporary list every time we do an intermediate action

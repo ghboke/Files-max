@@ -1592,6 +1592,79 @@ namespace Files.App.Views.Layouts
 				UpdateItemToolTip(container, listedItem.ItemTooltipText);
 		}
 
+		private long _lastFastClickTick;
+		private string? _lastFastClickItemPath;
+		private Point _lastFastClickPoint;
+		private long _fastDoubleClickOpenedTick;
+
+		protected bool WasJustOpenedByFastDoubleClick
+			=> Environment.TickCount64 - _fastDoubleClickOpenedTick < 500;
+
+		protected virtual void OnFastDoubleClickCancelRename(ListedItem item) { }
+
+		private bool TryHandleFastFolderDoubleClick(SelectorItem selectorItem, PointerRoutedEventArgs e)
+		{
+			if (e.Pointer.PointerDeviceType != Microsoft.UI.Input.PointerDeviceType.Mouse ||
+				e.KeyModifiers != VirtualKeyModifiers.None ||
+				IsRenamingItem ||
+				ParentShellPageInstance is null ||
+				UserSettingsService.FoldersSettingsService.OpenFoldersWithSingleClick.ShouldOpenWithSingleClick(Microsoft.UI.Input.PointerDeviceType.Mouse))
+			{
+				return false;
+			}
+
+			var pt = e.GetCurrentPoint(this);
+			if (!pt.Properties.IsLeftButtonPressed)
+				return false;
+
+			if (e.OriginalSource is DependencyObject sourceObj &&
+				(sourceObj.FindAscendantOrSelf<CheckBox>() is not null || sourceObj.FindAscendantOrSelf<TextBox>() is not null))
+			{
+				return false;
+			}
+
+			if (selectorItem.Content is not ListedItem item ||
+				item.PrimaryItemAttribute != StorageItemTypes.Folder ||
+				item.IsArchive ||
+				string.IsNullOrEmpty(item.ItemPath))
+			{
+				_lastFastClickItemPath = null;
+				return false;
+			}
+
+			var workingDir = ParentShellPageInstance.ShellViewModel?.WorkingDirectory;
+			if (!string.IsNullOrEmpty(workingDir) &&
+				workingDir.StartsWith(Constants.UserEnvironmentPaths.RecycleBinPath, StringComparison.Ordinal))
+			{
+				return false;
+			}
+
+			var now = Environment.TickCount64;
+			var pos = pt.Position;
+
+			if (string.Equals(item.ItemPath, _lastFastClickItemPath, StringComparison.OrdinalIgnoreCase) &&
+				(now - _lastFastClickTick) <= 500 &&
+				Math.Abs(pos.X - _lastFastClickPoint.X) <= 6 &&
+				Math.Abs(pos.Y - _lastFastClickPoint.Y) <= 6)
+			{
+				_lastFastClickItemPath = null;
+				_lastFastClickTick = 0;
+				_fastDoubleClickOpenedTick = now;
+
+				OnFastDoubleClickCancelRename(item);
+				ResetRenameDoubleClick();
+				e.Handled = true;
+
+				_ = NavigationHelpers.OpenPath(item.ItemPath, ParentShellPageInstance, FilesystemItemType.Directory);
+				return true;
+			}
+
+			_lastFastClickItemPath = item.ItemPath;
+			_lastFastClickTick = now;
+			_lastFastClickPoint = pos;
+			return false;
+		}
+
 		[DynamicWindowsRuntimeCast(typeof(SelectorItem))]
 		protected internal void FileListItem_PointerPressed(object sender, PointerRoutedEventArgs e)
 		{
@@ -1600,6 +1673,9 @@ namespace Files.App.Views.Layouts
 				Win32Helper.BringToForegroundEx(new(MainWindow.Instance.WindowHandle));
 
 			if (sender is not SelectorItem selectorItem)
+				return;
+
+			if (TryHandleFastFolderDoubleClick(selectorItem, e))
 				return;
 
 			if (selectorItem.IsSelected)

@@ -103,6 +103,7 @@ namespace Files.App.Views.Shells
 
 		private NavigationArguments? _currentNavArgs;
 		private bool _hasInPlaceNavSinceFrameNav;
+		private int _inPlaceChromeSeq;
 
 		private static bool IsInPlaceLayoutType(Type? pageType)
 			=> pageType == typeof(DetailsLayoutPage) || pageType == typeof(GridLayoutPage);
@@ -111,24 +112,34 @@ namespace Files.App.Views.Shells
 		{
 			_currentNavArgs = args;
 			_hasInPlaceNavSinceFrameNav = true;
+			var seq = ++_inPlaceChromeSeq;
 
+			// Start directory navigation / enumeration first so the file list renders before secondary chrome updates
 			currentPage.NavigateInPlace(args);
-
-			ToolbarViewModel.UpdateAdditionalActions();
-			currentPage.ResetItemOpacity();
-
-			var isTagSearch = args.NavPathParam is not null && args.NavPathParam.StartsWith("tag:");
-			TabBarItemParameter = new()
-			{
-				InitialPageType = typeof(ModernShellPage),
-				NavigationParameter = args.IsSearchResultPage && !isTagSearch ? args.SearchPathParam : args.NavPathParam
-			};
 
 			if (args.IsSearchResultPage == false)
 				ShellViewModel!.IsSearchResults = false;
 
 			_navigationInteractionTracker.CanNavigateBackward = CanNavigateBackward;
 			_navigationInteractionTracker.CanNavigateForward = CanNavigateForward;
+
+			// Defer non-critical chrome updates (tab title/icon, sidebar sync, toolbar actions) by one low-priority tick
+			// so they never stall ApplyFilesAndFoldersChangesAsync on the UI thread.
+			DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+			{
+				if (_inPlaceChromeSeq != seq || ShellViewModel is null)
+					return;
+
+				ToolbarViewModel.UpdateAdditionalActions();
+				currentPage.ResetItemOpacity();
+
+				var isTagSearch = args.NavPathParam is not null && args.NavPathParam.StartsWith("tag:");
+				TabBarItemParameter = new()
+				{
+					InitialPageType = typeof(ModernShellPage),
+					NavigationParameter = args.IsSearchResultPage && !isTagSearch ? args.SearchPathParam : args.NavPathParam
+				};
+			});
 		}
 
 		private void NavigateFrameOrInPlace(Type? sourcePageType, NavigationArguments args)

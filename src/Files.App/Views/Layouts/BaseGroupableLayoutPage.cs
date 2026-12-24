@@ -589,6 +589,9 @@ namespace Files.App.Views.Layouts
 			return false;
 		}
 
+		protected override void OnFastDoubleClickCancelRename(ListedItem item)
+			=> CancelRenameOnDoubleClick(item);
+
 		protected void SelectionCheckbox_DoubleTapped(object sender, DoubleTappedRoutedEventArgs e)
 		{
 			e.Handled = true;

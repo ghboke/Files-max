@@ -851,6 +851,12 @@ namespace Files.App.Views.Layouts
 		[DynamicWindowsRuntimeCast(typeof(FrameworkElement))]
 		private async void FileList_DoubleTapped(object sender, DoubleTappedRoutedEventArgs e)
 		{
+			if (WasJustOpenedByFastDoubleClick)
+			{
+				e.Handled = true;
+				return;
+			}
+
 			var item = (e.OriginalSource as FrameworkElement)?.DataContext as ListedItem;
 
 			CancelRenameOnDoubleClick(item);

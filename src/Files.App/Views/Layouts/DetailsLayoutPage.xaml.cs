@@ -800,6 +800,12 @@ namespace Files.App.Views.Layouts
 				return;
 			}
 
+			if (WasJustOpenedByFastDoubleClick)
+			{
+				e.Handled = true;
+				return;
+			}
+
 			// Skip code if the control or shift key is pressed or if the user is using multiselect
 			if
 			(
@@ -867,6 +873,12 @@ namespace Files.App.Views.Layouts
 		[DynamicWindowsRuntimeCast(typeof(ListView))]
 		private async void FileList_DoubleTapped(object sender, DoubleTappedRoutedEventArgs e)
 		{
+			if (WasJustOpenedByFastDoubleClick)
+			{
+				e.Handled = true;
+				return;
+			}
+
 			// Skip opening selected items if the double tap doesn't capture an item
 			var originalElement = e.OriginalSource as FrameworkElement;
 			var dataContext = originalElement?.DataContext;
