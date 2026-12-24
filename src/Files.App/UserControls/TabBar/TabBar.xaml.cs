@@ -63,7 +63,7 @@ namespace Files.App.UserControls.TabBar
 			=> PortableDragArea;
 
 		public FrameworkElement InteractiveTitleBarArea
-			=> LayoutButtonsPanel;
+			=> TitleBarMenuButton;
 
 		// Events
 
@@ -468,23 +468,39 @@ namespace Files.App.UserControls.TabBar
 		private void UpdateTitleBarInsets()
 		{
 			var scale = PortableDragArea.XamlRoot?.RasterizationScale ?? 1.0;
-			var titleBarInset = ((AppLanguageHelper.IsPreferredLanguageRtl
+			var captionInset = (AppLanguageHelper.IsPreferredLanguageRtl
 				? MainWindow.Instance.AppWindow.TitleBar.LeftInset
-				: MainWindow.Instance.AppWindow.TitleBar.RightInset) / scale) + 40;
+				: MainWindow.Instance.AppWindow.TitleBar.RightInset) / scale;
 
-			var width = titleBarInset > 40 ? titleBarInset : 138;
-			RightPaddingColumn.Width = new(width);
-			PortableRightPaddingColumn.Width = new(width);
+			var captionWidth = captionInset > 0 ? captionInset : 138;
+			RightPaddingColumn.Width = new(captionWidth + 40);
+			PortableRightPaddingColumn.Width = new(captionWidth);
+		}
+
+		private IShellPanesPage? GetActivePaneHolder()
+		{
+			var contentPageContext = Ioc.Default.GetRequiredService<IContentPageContext>();
+			return contentPageContext.ShellPage?.PaneHolder
+				?? (GetCurrentSelectedTabInstance() as IShellPanesPage)
+				?? (MainPageViewModel.AppInstances.FirstOrDefault()?.TabItemContent as IShellPanesPage);
 		}
 
 		private void ApplyPaneLayout(int count, ShellPaneArrangement arrangement)
 		{
-			var contentPageContext = Ioc.Default.GetRequiredService<IContentPageContext>();
-			var paneHolder = contentPageContext.ShellPage?.PaneHolder
-				?? (GetCurrentSelectedTabInstance() as IShellPanesPage)
-				?? (MainPageViewModel.AppInstances.FirstOrDefault()?.TabItemContent as IShellPanesPage);
+			GetActivePaneHolder()?.SetPaneCount(count, arrangement);
+		}
 
-			paneHolder?.SetPaneCount(count, arrangement);
+		private void TitleBarMenuFlyout_Opening(object? sender, object e)
+		{
+			var paneHolder = GetActivePaneHolder();
+			var count = paneHolder?.PaneCount ?? 1;
+			var arrangement = paneHolder?.ShellPaneArrangement ?? ShellPaneArrangement.Vertical;
+
+			MenuLayout1Pane.IsChecked = count == 1;
+			MenuLayout2Vertical.IsChecked = count == 2 && arrangement != ShellPaneArrangement.Horizontal;
+			MenuLayout2Horizontal.IsChecked = count == 2 && arrangement == ShellPaneArrangement.Horizontal;
+			MenuLayout3Panes.IsChecked = count == 3;
+			MenuLayout4Grid.IsChecked = count >= 4;
 		}
 
 		private void SetLayout1Pane_Click(object sender, RoutedEventArgs e)
@@ -501,5 +517,25 @@ namespace Files.App.UserControls.TabBar
 
 		private void SetLayout4Grid_Click(object sender, RoutedEventArgs e)
 			=> ApplyPaneLayout(4, ShellPaneArrangement.Grid);
+
+		private void TitleBarNewTab_Click(object sender, RoutedEventArgs e)
+		{
+			GetActivePaneHolder()?.OpenNewTabInActivePane();
+		}
+
+		private void TitleBarSettings_Click(object sender, RoutedEventArgs e)
+		{
+			GetActivePaneHolder()?.OpenNewTabInActivePane("Settings");
+		}
+
+		private void TitleBarAbout_Click(object sender, RoutedEventArgs e)
+		{
+			GetActivePaneHolder()?.OpenNewTabInActivePane("Settings", nameof(SettingsPageKind.AboutPage));
+		}
+
+		private void TitleBarExit_Click(object sender, RoutedEventArgs e)
+		{
+			MainWindow.Instance.Close();
+		}
 	}
 }

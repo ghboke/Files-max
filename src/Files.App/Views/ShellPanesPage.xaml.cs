@@ -331,7 +331,7 @@ namespace Files.App.Views
 		}
 
 		/// <inheritdoc/>
-		public void OpenNewTabInActivePane(string? path = null)
+		public void OpenNewTabInActivePane(string? path = null, string? selectItem = null)
 		{
 			var host = GetActiveHost() ?? _paneHosts.FirstOrDefault();
 			if (host is null)
@@ -343,7 +343,7 @@ namespace Files.App.Views
 					?? host.ActiveShellPage?.TabBarItemParameter?.NavigationParameter as string
 					?? "Home";
 
-			var page = host.AddTab(targetPath, activate: true);
+			var page = host.AddTab(targetPath, selectItem: selectItem, activate: true);
 			ActivePane = page;
 			FocusActivePane();
 		}

@@ -89,7 +89,7 @@ namespace Files.App.Data.Contracts
 
 		public void AddNewPane(string path = "", ShellPaneArrangement arrangement = ShellPaneArrangement.None);
 
-		public void OpenNewTabInActivePane(string? path = null);
+		public void OpenNewTabInActivePane(string? path = null, string? selectItem = null);
 
 		public bool CloseActiveTabInActivePane();
 

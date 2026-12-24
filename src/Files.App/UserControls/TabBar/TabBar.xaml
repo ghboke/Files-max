@@ -275,90 +275,132 @@
 
 		</TabView>
 
-			<!--  Compact TitleBar with Multi-Pane Layout Switcher (1 / 2 / 3 / 4 Panes)  -->
+			<!--  Compact TitleBar with Right-Side Main Menu next to Minimize Button  -->
 			<Grid
 				x:Name="PortableTitleBarGrid"
 				Height="34"
-				Padding="10,2,0,2">
+				Padding="12,0,0,0">
 				<Grid.ColumnDefinitions>
 					<ColumnDefinition Width="Auto" />
 					<ColumnDefinition Width="*" />
+					<ColumnDefinition Width="Auto" />
 					<ColumnDefinition x:Name="PortableRightPaddingColumn" Width="138" />
 				</Grid.ColumnDefinitions>
 
-				<StackPanel
-					x:Name="LayoutButtonsPanel"
-					Grid.Column="0"
-					VerticalAlignment="Center"
-					Orientation="Horizontal"
-					Spacing="4">
-					<TextBlock
-						Margin="0,0,8,0"
-						VerticalAlignment="Center"
-						FontSize="12"
-						FontWeight="SemiBold"
-						Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-						Text="Files Max" />
-					<Button
-						Height="26"
-						Padding="8,0"
-						Background="Transparent"
-						BorderThickness="0"
-						Click="SetLayout1Pane_Click"
-						Content="单窗格"
-						FontSize="12"
-						IsTabStop="False"
-						ToolTipService.ToolTip="1 个窗格" />
-					<Button
-						Height="26"
-						Padding="8,0"
-						Background="Transparent"
-						BorderThickness="0"
-						Click="SetLayout2Vertical_Click"
-						Content="左右双窗"
-						FontSize="12"
-						IsTabStop="False"
-						ToolTipService.ToolTip="2 个窗格（左右）" />
-					<Button
-						Height="26"
-						Padding="8,0"
-						Background="Transparent"
-						BorderThickness="0"
-						Click="SetLayout2Horizontal_Click"
-						Content="上下双窗"
-						FontSize="12"
-						IsTabStop="False"
-						ToolTipService.ToolTip="2 个窗格（上下）" />
-					<Button
-						Height="26"
-						Padding="8,0"
-						Background="Transparent"
-						BorderThickness="0"
-						Click="SetLayout3Panes_Click"
-						Content="三窗格"
-						FontSize="12"
-						IsTabStop="False"
-						ToolTipService.ToolTip="3 个窗格（上2下1）" />
-					<Button
-						Height="26"
-						Padding="8,0"
-						Background="Transparent"
-						BorderThickness="0"
-						Click="SetLayout4Grid_Click"
-						Content="四宫格"
-						FontSize="12"
-						IsTabStop="False"
-						ToolTipService.ToolTip="4 个窗格（2×2 四宫格）" />
-				</StackPanel>
-
+				<!--  Draggable area covering title + center empty space, never overlapping menu or caption buttons  -->
 				<Rectangle
 					x:Name="PortableDragArea"
-					Grid.Column="1"
+					Grid.Column="0"
 					Grid.ColumnSpan="2"
 					HorizontalAlignment="Stretch"
 					VerticalAlignment="Stretch"
 					Fill="Transparent"
 					Loaded="DragAreaRectangle_Loaded" />
+
+				<TextBlock
+					Grid.Column="0"
+					VerticalAlignment="Center"
+					FontSize="12"
+					FontWeight="SemiBold"
+					Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+					IsHitTestVisible="False"
+					Text="Files Max" />
+
+				<!--  Main Menu Button placed directly to the left of Minimize button  -->
+				<Button
+					x:Name="TitleBarMenuButton"
+					Grid.Column="2"
+					Width="40"
+					Height="30"
+					Margin="0,0,4,0"
+					Padding="0"
+					HorizontalAlignment="Center"
+					VerticalAlignment="Center"
+					Background="Transparent"
+					BorderThickness="0"
+					IsTabStop="False"
+					ToolTipService.Placement="Bottom"
+					ToolTipService.ToolTip="菜单">
+					<FontIcon FontSize="14" Glyph="&#xE700;" />
+					<Button.Flyout>
+						<MenuFlyout
+							x:Name="TitleBarMenuFlyout"
+							Opening="TitleBarMenuFlyout_Opening"
+							Placement="BottomEdgeAlignedRight">
+							<MenuFlyoutSubItem Text="窗格布局">
+								<MenuFlyoutSubItem.Icon>
+									<FontIcon Glyph="&#xF0E2;" />
+								</MenuFlyoutSubItem.Icon>
+								<RadioMenuFlyoutItem
+									x:Name="MenuLayout1Pane"
+									Click="SetLayout1Pane_Click"
+									GroupName="PaneLayoutGroup"
+									Text="单窗格" />
+								<RadioMenuFlyoutItem
+									x:Name="MenuLayout2Vertical"
+									Click="SetLayout2Vertical_Click"
+									GroupName="PaneLayoutGroup"
+									Text="左右双窗" />
+								<RadioMenuFlyoutItem
+									x:Name="MenuLayout2Horizontal"
+									Click="SetLayout2Horizontal_Click"
+									GroupName="PaneLayoutGroup"
+									Text="上下双窗" />
+								<RadioMenuFlyoutItem
+									x:Name="MenuLayout3Panes"
+									Click="SetLayout3Panes_Click"
+									GroupName="PaneLayoutGroup"
+									Text="三窗格" />
+								<RadioMenuFlyoutItem
+									x:Name="MenuLayout4Grid"
+									Click="SetLayout4Grid_Click"
+									GroupName="PaneLayoutGroup"
+									Text="四宫格 (2×2)" />
+							</MenuFlyoutSubItem>
+							<MenuFlyoutSeparator />
+							<MenuFlyoutItem
+								Click="TitleBarNewTab_Click"
+								KeyboardAcceleratorTextOverride="Ctrl+T"
+								Text="新建标签页">
+								<MenuFlyoutItem.Icon>
+									<FontIcon Glyph="&#xE710;" />
+								</MenuFlyoutItem.Icon>
+							</MenuFlyoutItem>
+							<MenuFlyoutItem
+								Command="{x:Bind Commands.NewWindow}"
+								KeyboardAcceleratorTextOverride="Ctrl+N"
+								Text="新建窗口">
+								<MenuFlyoutItem.Icon>
+									<FontIcon Glyph="&#xE8A7;" />
+								</MenuFlyoutItem.Icon>
+							</MenuFlyoutItem>
+							<MenuFlyoutSeparator />
+							<MenuFlyoutItem
+								Click="TitleBarSettings_Click"
+								KeyboardAcceleratorTextOverride="Ctrl+,"
+								Text="设置">
+								<MenuFlyoutItem.Icon>
+									<FontIcon Glyph="&#xE713;" />
+								</MenuFlyoutItem.Icon>
+							</MenuFlyoutItem>
+							<MenuFlyoutItem
+								Click="TitleBarAbout_Click"
+								Text="关于 Files Max">
+								<MenuFlyoutItem.Icon>
+									<FontIcon Glyph="&#xE946;" />
+								</MenuFlyoutItem.Icon>
+							</MenuFlyoutItem>
+							<MenuFlyoutSeparator />
+							<MenuFlyoutItem
+								Click="TitleBarExit_Click"
+								Text="退出">
+								<MenuFlyoutItem.Icon>
+									<FontIcon Glyph="&#xE8BB;" />
+								</MenuFlyoutItem.Icon>
+							</MenuFlyoutItem>
+						</MenuFlyout>
+					</Button.Flyout>
+				</Button>
 			</Grid>
 		</Grid>
 	</Border>
