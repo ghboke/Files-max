@@ -1525,7 +1525,12 @@ namespace Files.App.Views.Layouts
 				InitializeDrag(container, listedItem);
 
 				if (listedItem.FileImage is null)
-					listedItem.FileImage = GenericFileIconProvider.GetOrCreateIcon(listedItem.IsFolder, listedItem.FileExtension, listedItem.IsShortcut);
+				{
+					var iconSize = LayoutSizeKindHelper.GetIconSize(FolderSettings?.LayoutMode ?? FolderLayoutModes.DetailsView);
+					listedItem.FileImage = GenericFileIconProvider.TryGetCachedPathIcon(listedItem, iconSize, out var cachedPathImg)
+						? cachedPathImg
+						: GenericFileIconProvider.GetOrCreateIcon(listedItem.IsFolder, listedItem.FileExtension, listedItem.IsShortcut);
+				}
 
 				if (listedItem.PreloadedIconData is not null &&
 					listedItem.FileImage is null or Microsoft.UI.Xaml.Media.Imaging.SvgImageSource)

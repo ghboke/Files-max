@@ -19,6 +19,88 @@ namespace Files.App.Helpers
 		private static readonly Dictionary<string, SvgImageSource> _svgCache = new(StringComparer.Ordinal);
 		private static bool _warmedUp;
 
+		private const int MaxCachedPathIcons = 1024;
+		private static readonly object _pathIconGate = new();
+		private static readonly Dictionary<PathIconKey, LinkedListNode<(PathIconKey Key, BitmapImage Image)>> _pathIconMap = new();
+		private static readonly LinkedList<(PathIconKey Key, BitmapImage Image)> _pathIconLru = new();
+
+		private readonly struct PathIconKey : IEquatable<PathIconKey>
+		{
+			public readonly string NormalizedPath;
+			public readonly long ModifiedUtcTicks;
+			public readonly uint IconSize;
+			public readonly double Dpi;
+
+			public PathIconKey(string normalizedPath, long modifiedUtcTicks, uint iconSize, double dpi)
+			{
+				NormalizedPath = normalizedPath;
+				ModifiedUtcTicks = modifiedUtcTicks;
+				IconSize = iconSize;
+				Dpi = dpi;
+			}
+
+			public bool Equals(PathIconKey other)
+				=> ModifiedUtcTicks == other.ModifiedUtcTicks
+					&& IconSize == other.IconSize
+					&& Dpi.Equals(other.Dpi)
+					&& StringComparer.OrdinalIgnoreCase.Equals(NormalizedPath, other.NormalizedPath);
+
+			public override bool Equals(object? obj) => obj is PathIconKey other && Equals(other);
+
+			public override int GetHashCode()
+				=> HashCode.Combine(
+					StringComparer.OrdinalIgnoreCase.GetHashCode(NormalizedPath),
+					ModifiedUtcTicks,
+					IconSize,
+					Dpi);
+		}
+
+		public static bool TryGetCachedPathIcon(ListedItem item, uint iconSize, out BitmapImage image)
+		{
+			image = null!;
+			var path = item.ItemPath;
+			if (string.IsNullOrEmpty(path))
+				return false;
+
+			var key = new PathIconKey(path.TrimEnd('\\', '/'), item.ItemDateModifiedReal.UtcTicks, iconSize, App.AppModel.AppWindowDPI);
+			lock (_pathIconGate)
+			{
+				if (!_pathIconMap.TryGetValue(key, out var node))
+					return false;
+
+				_pathIconLru.Remove(node);
+				_pathIconLru.AddFirst(node);
+				image = node.Value.Image;
+				return true;
+			}
+		}
+
+		public static void SetCachedPathIcon(ListedItem item, uint iconSize, BitmapImage image)
+		{
+			var path = item.ItemPath;
+			if (string.IsNullOrEmpty(path))
+				return;
+
+			var key = new PathIconKey(path.TrimEnd('\\', '/'), item.ItemDateModifiedReal.UtcTicks, iconSize, App.AppModel.AppWindowDPI);
+			lock (_pathIconGate)
+			{
+				if (_pathIconMap.TryGetValue(key, out var existing))
+				{
+					_pathIconLru.Remove(existing);
+					_pathIconMap.Remove(key);
+				}
+
+				var node = _pathIconLru.AddFirst((key, image));
+				_pathIconMap[key] = node;
+
+				while (_pathIconLru.Count > MaxCachedPathIcons && _pathIconLru.Last is { } oldest)
+				{
+					_pathIconMap.Remove(oldest.Value.Key);
+					_pathIconLru.RemoveLast();
+				}
+			}
+		}
+
 		private static readonly HashSet<string> _perFileIconExtensions = new(StringComparer.OrdinalIgnoreCase)
 		{
 			".exe", ".msi", ".msix", ".appx", ".appxbundle", ".msixbundle", ".com", ".scr", ".cpl",

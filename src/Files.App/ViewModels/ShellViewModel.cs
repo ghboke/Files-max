@@ -1388,14 +1388,19 @@ namespace Files.App.ViewModels
 							var forceBulkSwap = pendingDirectoryReset;
 							pendingDirectoryReset = false;
 
-							// Pre-assign cached Win11 Fluent SVG icons to the first visible window on the UI thread
-							// so frame 0 renders immediately with icons instead of blank icon slots.
+							// Pre-assign cached per-path real icons (e.g. .exe/.lnk) or Win11 Fluent SVG icons
+							// to the first visible window on the UI thread so frame 0 renders immediately with icons.
+							var currentIconSize = LayoutSizeKindHelper.GetIconSize(folderSettings.LayoutMode);
 							var prewarmCount = Math.Min(displayedFilesAndFolders.Count, 64);
 							for (int i = 0; i < prewarmCount; i++)
 							{
 								var item = displayedFilesAndFolders[i];
 								if (item.FileImage is null)
-									item.FileImage = GenericFileIconProvider.GetOrCreateIcon(item.IsFolder, item.FileExtension, item.IsShortcut);
+								{
+									item.FileImage = GenericFileIconProvider.TryGetCachedPathIcon(item, currentIconSize, out var cachedPathImg)
+										? cachedPathImg
+										: GenericFileIconProvider.GetOrCreateIcon(item.IsFolder, item.FileExtension, item.IsShortcut);
+								}
 							}
 
 							pendingSearchResults.Clear();
@@ -1770,6 +1775,18 @@ namespace Files.App.ViewModels
 			var thumbnailSize = LayoutSizeKindHelper.GetIconSize(folderSettings.LayoutMode);
 			var returnIconOnly = UserSettingsService.FoldersSettingsService.ShowThumbnails == false || thumbnailSize < 48;
 
+			if (GenericFileIconProvider.TryGetCachedPathIcon(item, thumbnailSize, out var cachedPathImg))
+			{
+				if (!ReferenceEquals(item.FileImage, cachedPathImg))
+				{
+					await dispatcherQueue.EnqueueOrInvokeAsync(() =>
+					{
+						item.FileImage = cachedPathImg;
+					});
+				}
+				return;
+			}
+
 			if ((item.ItemPath is not null && DriveHelpers.IsNetworkPath(item.ItemPath)) ||
 				GenericFileIconProvider.ShouldUseGenericIconDirectly(item, returnIconOnly))
 			{
@@ -1883,6 +1900,19 @@ namespace Files.App.ViewModels
 					{
 						if (item.FileImage is null)
 							item.FileImage = GenericFileIconProvider.GetOrCreateIcon(item.IsFolder, item.FileExtension, item.IsShortcut);
+					});
+				}
+				return;
+			}
+
+			// Return immediately if we already extracted & cached this exact file's icon (.exe/.lnk/.ico/thumbnail)
+			if (GenericFileIconProvider.TryGetCachedPathIcon(item, thumbnailSize, out var cachedPathIcon))
+			{
+				if (!ReferenceEquals(item.FileImage, cachedPathIcon))
+				{
+					await dispatcherQueue.EnqueueOrInvokeAsync(() =>
+					{
+						item.FileImage = cachedPathIcon;
 					});
 				}
 				return;
@@ -2003,7 +2033,10 @@ namespace Files.App.ViewModels
 					{
 						var image = await result.ToBitmapAsync();
 						if (image is not null)
+						{
+							GenericFileIconProvider.SetCachedPathIcon(item, thumbnailSize, image);
 							item.FileImage = image;
+						}
 					}
 
 					if (iconOverlay is not null)
