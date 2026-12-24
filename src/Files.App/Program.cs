@@ -157,7 +157,8 @@ namespace Files.App
 			{
 				Application.Start((p) =>
 				{
-					var context = new DispatcherQueueSynchronizationContext(DispatcherQueue.GetForCurrentThread());
+					var dispatcherQueue = DispatcherQueue.GetForCurrentThread();
+					var context = new SafeDispatcherQueueSynchronizationContext(dispatcherQueue);
 					SynchronizationContext.SetSynchronizationContext(context);
 
 					_ = new App();
@@ -169,6 +170,21 @@ namespace Files.App
 				Files.App.Server.ServerHost.ShutdownInProcess();
 #endif
 			}
+		}
+
+		/// <summary>
+		/// Posts continuations to the UI <see cref="DispatcherQueue"/> without throwing when the queue is already shutting down.
+		/// </summary>
+		private sealed class SafeDispatcherQueueSynchronizationContext(DispatcherQueue dispatcherQueue) : SynchronizationContext
+		{
+			public override void Post(SendOrPostCallback d, object? state)
+			{
+				ArgumentNullException.ThrowIfNull(d);
+				_ = dispatcherQueue.TryEnqueue(() => d(state));
+			}
+
+			public override SynchronizationContext CreateCopy()
+				=> new SafeDispatcherQueueSynchronizationContext(dispatcherQueue);
 		}
 
 		internal static void RegisterCurrentInstance()

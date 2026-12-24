@@ -62,7 +62,7 @@ internal static class ServerHost
 
 		try
 		{
-			ShutdownAsync().GetAwaiter().GetResult();
+			ShutdownAsync().Wait(TimeSpan.FromSeconds(2));
 		}
 		catch
 		{
