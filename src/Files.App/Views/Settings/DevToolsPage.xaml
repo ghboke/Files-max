@@ -44,6 +44,18 @@
 				Style="{StaticResource App.Theme.SubtitleTextBlockStyle}"
 				Text="{helpers:ResourceString Name=DevTools}" />
 
+			<!--  Show Git repository integration  -->
+			<wctcontrols:SettingsCard
+				Description="{helpers:ResourceString Name=ShowGitIntegrationDescription}"
+				Header="{helpers:ResourceString Name=ShowGitIntegration}">
+				<wctcontrols:SettingsCard.HeaderIcon>
+					<FontIcon Glyph="&#xE8AD;" />
+				</wctcontrols:SettingsCard.HeaderIcon>
+				<ToggleSwitch
+					AutomationProperties.Name="{helpers:ResourceString Name=ShowGitIntegration}"
+					IsOn="{x:Bind ViewModel.ShowGitIntegration, Mode=TwoWay}" />
+			</wctcontrols:SettingsCard>
+
 			<!--  Display Open IDE status bar button  -->
 			<wctcontrols:SettingsExpander Header="{helpers:ResourceString Name=DisplayOpenIDE}">
 				<wctcontrols:SettingsExpander.HeaderIcon>

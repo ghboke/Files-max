@@ -4268,6 +4268,12 @@
   <data name="DevTools" xml:space="preserve">
     <value>開發者工具</value>
   </data>
+  <data name="ShowGitIntegration" xml:space="preserve">
+    <value>顯示 Git 儲存庫資訊</value>
+  </data>
+  <data name="ShowGitIntegrationDescription" xml:space="preserve">
+    <value>在背景偵測本機 Git 儲存庫並顯示分支與狀態（預設關閉以提升資料夾開啟速度）</value>
+  </data>
   <data name="DisplayOpenIDE" xml:space="preserve">
     <value>在狀態欄顯示「在IDE開啟」的選項</value>
   </data>

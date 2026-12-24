@@ -6,6 +6,11 @@ namespace Files.App.Data.Contracts
 	public interface IDevToolsSettingsService : IBaseSettingsService, INotifyPropertyChanged
 	{
 		/// <summary>
+		/// Gets or sets a value indicating whether Git repository branch and status integration is enabled.
+		/// </summary>
+		bool ShowGitIntegration { get; set; }
+
+		/// <summary>
 		/// Gets or sets a value when the Open in IDE button should be displayed on the status bar.
 		/// </summary>
 		OpenInIDEOption OpenInIDEOption { get; set; }

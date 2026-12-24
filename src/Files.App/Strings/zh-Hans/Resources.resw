@@ -4268,6 +4268,12 @@
   <data name="DevTools" xml:space="preserve">
     <value>开发者工具</value>
   </data>
+  <data name="ShowGitIntegration" xml:space="preserve">
+    <value>显示 Git 仓库信息</value>
+  </data>
+  <data name="ShowGitIntegrationDescription" xml:space="preserve">
+    <value>在后台检测本地 Git 仓库并在状态栏与列表中显示分支及修改状态（默认关闭以提升目录打开速度）</value>
+  </data>
   <data name="DisplayOpenIDE" xml:space="preserve">
     <value>配置状态栏上的“打开 IDE”按钮</value>
   </data>

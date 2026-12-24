@@ -21,6 +21,19 @@ namespace Files.App.ViewModels.Settings
 		public ICommand OpenFilePickerForIDECommand { get; }
 		public ICommand TestIDECommand { get; }
 
+		public bool ShowGitIntegration
+		{
+			get => DevToolsSettingsService.ShowGitIntegration;
+			set
+			{
+				if (value != DevToolsSettingsService.ShowGitIntegration)
+				{
+					DevToolsSettingsService.ShowGitIntegration = value;
+					OnPropertyChanged();
+				}
+			}
+		}
+
 		// Enabled when there are saved credentials
 		private bool _IsLogoutEnabled;
 		public bool IsLogoutEnabled
@@ -122,6 +135,8 @@ namespace Files.App.ViewModels.Settings
 
 		private void RefreshSettings(string? name = null)
 		{
+			if (name is null or nameof(IDevToolsSettingsService.ShowGitIntegration))
+				OnPropertyChanged(nameof(ShowGitIntegration));
 			if (name is null or nameof(IDevToolsSettingsService.OpenInIDEOption))
 				SetProperty(ref selectedOpenInIDEOption, OpenInIDEOptions[DevToolsSettingsService.OpenInIDEOption], nameof(SelectedOpenInIDEOption));
 			if (!IsEditingIDEConfig)

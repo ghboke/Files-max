@@ -78,7 +78,9 @@ namespace Files.App.Utils.Storage
 			bool showDotFiles = userSettingsService.FoldersSettingsService.ShowDotFiles;
 			bool areAlternateStreamsVisible = userSettingsService.FoldersSettingsService.AreAlternateStreamsVisible;
 
-			var isGitRepo = GitHelpers.IsRepositoryEx(path, out var repoPath)
+			string? repoPath = null;
+			var isGitRepo = Ioc.Default.GetRequiredService<IDevToolsSettingsService>().ShowGitIntegration
+				&& GitHelpers.IsRepositoryEx(path, out repoPath)
 				&& !string.IsNullOrEmpty(await GitHelpers.GetRepositoryHeadName(repoPath));
 
 			foreach (var batch in allBatches)
@@ -124,9 +126,8 @@ namespace Files.App.Utils.Storage
 							if (file is not null)
 							{
 								var filePath = file.ItemPath!;
-								file.PreloadedIconData = iconCacheService.TryGetCachedIcon(file.FileExtension, false, iconSize, out var cachedFileIcon)
-									? cachedFileIcon
-									: await iconCacheService.GetIconAsync(file.ItemPath, file.FileExtension, false, iconSize);
+								if (iconCacheService.TryGetCachedIcon(file.FileExtension, false, iconSize, out var cachedFileIcon))
+									file.PreloadedIconData = cachedFileIcon;
 								tempList.Add(file);
 								++count;
 
@@ -140,9 +141,8 @@ namespace Files.App.Utils.Storage
 							if (folder is not null)
 							{
 								var folderPath = folder.ItemPath!;
-								folder.PreloadedIconData = iconCacheService.TryGetCachedIcon(null, true, iconSize, out var cachedFolderIcon)
-									? cachedFolderIcon
-									: await iconCacheService.GetIconAsync(folder.ItemPath, null, true, iconSize);
+								if (iconCacheService.TryGetCachedIcon(null, true, iconSize, out var cachedFolderIcon))
+									folder.PreloadedIconData = cachedFolderIcon;
 								tempList.Add(folder);
 								++count;
 
@@ -207,9 +207,11 @@ namespace Files.App.Utils.Storage
 			bool showDotFiles = userSettingsService.FoldersSettingsService.ShowDotFiles;
 			bool areAlternateStreamsVisible = !isNetworkPath && userSettingsService.FoldersSettingsService.AreAlternateStreamsVisible;
 
-			// Skip synchronous parent-walking .git / LibGit2Sharp probes on network shares
+			// Skip Git repository probing unless explicitly enabled in DevTools (and always skip on network shares)
+			string? repoPath = null;
 			var isGitRepo = !isNetworkPath
-				&& GitHelpers.IsRepositoryEx(path, out var repoPath)
+				&& Ioc.Default.GetRequiredService<IDevToolsSettingsService>().ShowGitIntegration
+				&& GitHelpers.IsRepositoryEx(path, out repoPath)
 				&& !string.IsNullOrEmpty(await GitHelpers.GetRepositoryHeadName(repoPath));
 			var rawHandle = hFile.DangerousGetHandle();
 
@@ -231,9 +233,8 @@ namespace Files.App.Utils.Storage
 							if (file is not null)
 							{
 								var filePath = file.ItemPath!;
-								file.PreloadedIconData = iconCacheService.TryGetCachedIcon(file.FileExtension, false, iconSize, out var cachedFileIcon)
-									? cachedFileIcon
-									: await iconCacheService.GetIconAsync(file.ItemPath, file.FileExtension, false, iconSize);
+								if (!isNetworkPath && iconCacheService.TryGetCachedIcon(file.FileExtension, false, iconSize, out var cachedFileIcon))
+									file.PreloadedIconData = cachedFileIcon;
 								tempList.Add(file);
 								++count;
 
@@ -249,9 +250,8 @@ namespace Files.App.Utils.Storage
 								if (folder is not null)
 								{
 									var folderPath = folder.ItemPath!;
-									folder.PreloadedIconData = iconCacheService.TryGetCachedIcon(null, true, iconSize, out var cachedFolderIcon)
-										? cachedFolderIcon
-										: await iconCacheService.GetIconAsync(folder.ItemPath, null, true, iconSize);
+									if (!isNetworkPath && iconCacheService.TryGetCachedIcon(null, true, iconSize, out var cachedFolderIcon))
+										folder.PreloadedIconData = cachedFolderIcon;
 									tempList.Add(folder);
 									++count;
 
@@ -589,7 +589,8 @@ namespace Files.App.Utils.Storage
 			}
 			else
 			{
-				if (FileExtensionHelpers.IsBrowsableZipFile(itemName, out _) && await ZipStorageFolder.CheckDefaultZipApp(itemPath))
+				// On network shares, avoid FindExecutableW remote file probes during directory listing
+				if (FileExtensionHelpers.IsBrowsableZipFile(itemName, out _) && (isNetworkPath || await ZipStorageFolder.CheckDefaultZipApp(itemPath)))
 				{
 					return new ZipItem(null)
 					{

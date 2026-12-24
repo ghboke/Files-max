@@ -231,11 +231,29 @@ namespace Files.App.ViewModels
 			FocusFilterHeader?.Invoke(this, EventArgs.Empty);
 		}
 
+		internal static void LogPerf(string message)
+		{
+			if (!string.Equals(Environment.GetEnvironmentVariable("FILES_PERF_LOG"), "1", StringComparison.Ordinal))
+				return;
+
+			try
+			{
+				var path = Path.Combine(AppRuntimeCompat.LocalFolderPath, "perf.log");
+				File.AppendAllText(path, $"{DateTime.Now:HH:mm:ss.fff} {message}{Environment.NewLine}");
+			}
+			catch
+			{
+			}
+		}
+
 		public async Task SetWorkingDirectoryAsync(string? value)
 		{
 			if (string.IsNullOrWhiteSpace(value))
 				return;
-			
+
+			var swTotal = Stopwatch.StartNew();
+			var swStep = Stopwatch.StartNew();
+
 			if (value != WorkingDirectory)
 				FilesAndFoldersFilter = null;
 
@@ -248,12 +266,31 @@ namespace Files.App.ViewModels
 			}
 
 			WorkingDirectoryModified?.Invoke(this, new WorkingDirectoryModifiedEventArgs { Path = value, IsLibrary = isLibrary, Name = name });
+			var msModifiedEvent = swStep.ElapsedMilliseconds;
+			swStep.Restart();
+
 			_ = ShellFolderColumns.GetAsync(value);
 
-			if (isLibrary || !Path.IsPathRooted(value))
+			var previousWorkingDirectory = WorkingDirectory;
+			var isNetwork = DriveHelpers.IsNetworkPath(value);
+
+			if (isLibrary || !Path.IsPathRooted(value) || isNetwork)
+			{
 				workingRoot = currentStorageFolder = null;
-			else if (!Path.IsPathRooted(WorkingDirectory) || Path.GetPathRoot(WorkingDirectory) != Path.GetPathRoot(value))
-				workingRoot = await FilesystemTasks.WrapNullable(() => DriveHelpers.GetRootFromPathAsync(value));
+			}
+			else if (!Path.IsPathRooted(previousWorkingDirectory) || Path.GetPathRoot(previousWorkingDirectory) != Path.GetPathRoot(value))
+			{
+				workingRoot = null;
+				var capturedValue = value;
+				_ = Task.Run(async () =>
+				{
+					var resolved = await FilesystemTasks.WrapNullable(() => DriveHelpers.GetRootFromPathAsync(capturedValue));
+					if (!isDisposed && string.Equals(WorkingDirectory, capturedValue, StringComparison.OrdinalIgnoreCase))
+						workingRoot = resolved;
+				});
+			}
+			var msGetRoot = swStep.ElapsedMilliseconds;
+			swStep.Restart();
 
 			if (value == "Home" || value == "ReleaseNotes" || value == "Settings")
 				currentStorageFolder = null;
@@ -261,28 +298,48 @@ namespace Files.App.ViewModels
 				_ = Task.Run(() => jumpListService.AddFolderAsync(value));
 
 			WorkingDirectory = value;
+			GitDirectory = null;
+			IsValidGitDirectory = false;
 
-			string? pathRoot = null;
-			if (!FtpHelpers.IsFtpPath(WorkingDirectory))
+			// Run Git repository discovery asynchronously only when explicitly enabled in DevTools and on local drives
+			if (Ioc.Default.GetRequiredService<IDevToolsSettingsService>().ShowGitIntegration && !isNetwork && !FtpHelpers.IsFtpPath(value) && Path.IsPathRooted(value))
 			{
-				pathRoot = Path.GetPathRoot(WorkingDirectory);
+				var capturedValue = value;
+				var capturedRoot = Path.GetPathRoot(value);
+				_ = Task.Run(async () =>
+				{
+					var gitDirectory = GitHelpers.GetGitRepositoryPath(capturedValue, capturedRoot);
+					if (isDisposed || !string.Equals(WorkingDirectory, capturedValue, StringComparison.OrdinalIgnoreCase))
+						return;
+
+					var headName = await GitHelpers.GetRepositoryHeadName(gitDirectory);
+					if (isDisposed || !string.Equals(WorkingDirectory, capturedValue, StringComparison.OrdinalIgnoreCase))
+						return;
+
+					var validGit = !string.IsNullOrEmpty(headName);
+					await dispatcherQueue.EnqueueOrInvokeAsync(() =>
+					{
+						if (isDisposed || !string.Equals(WorkingDirectory, capturedValue, StringComparison.OrdinalIgnoreCase))
+							return;
+
+						GitDirectory = gitDirectory;
+						IsValidGitDirectory = validGit;
+						if (validGit)
+						{
+							PageTypeUpdated?.Invoke(this, new PageTypeUpdatedEventArgs { IsTypeGitRepository = true });
+							WatchForGitChanges();
+						}
+					}, Microsoft.UI.Dispatching.DispatcherQueuePriority.Low);
+				});
 			}
-
-			var gitDirectory = await Task.Run(() => GitHelpers.GetGitRepositoryPath(value, pathRoot));
-			if (isDisposed || WorkingDirectory != value)
-				return;
-
-			GitDirectory = gitDirectory;
-			var headName = await GitHelpers.GetRepositoryHeadName(gitDirectory);
-			if (isDisposed || WorkingDirectory != value)
-				return;
-
-			IsValidGitDirectory = !string.IsNullOrEmpty(headName);
 
 			_ = UpdateFolderThumbnailImageSource();
 
 			OnPropertyChanged(nameof(WorkingDirectory));
 			OnPropertyChanged(nameof(ShowFilterHeader));
+
+			LogPerf($"[SetWorkingDirectory] total={swTotal.ElapsedMilliseconds}ms | ModifiedEvent={msModifiedEvent}ms GetRoot={msGetRoot}ms | path={value}");
+			await Task.CompletedTask;
 		}
 
 		public async Task<FilesystemResult<BaseStorageFolder>> GetFolderFromPathAsync(string value, CancellationToken cancellationToken = default)
@@ -1583,6 +1640,19 @@ namespace Files.App.ViewModels
 		/// </summary>
 		public async Task ApplyCachedThumbnailOrPreloadedIconAsync(ListedItem item)
 		{
+			if (item.ItemPath is not null && DriveHelpers.IsNetworkPath(item.ItemPath))
+			{
+				if (item.FileImage is null)
+				{
+					await dispatcherQueue.EnqueueOrInvokeAsync(() =>
+					{
+						if (item.FileImage is null)
+							item.FileImage = GenericFileIconProvider.GetOrCreateIcon(item.IsFolder, item.FileExtension, item.IsShortcut);
+					});
+				}
+				return;
+			}
+
 			if (!item.IsFolder
 				&& FileExtensionHelpers.IsImageFile(item.FileExtension)
 				&& UserSettingsService.FoldersSettingsService.ShowThumbnails)
@@ -1636,6 +1706,42 @@ namespace Files.App.ViewModels
 			var loadNonCachedThumbnail = false;
 			var thumbnailSize = LayoutSizeKindHelper.GetIconSize(folderSettings.LayoutMode);
 			var returnIconOnly = UserSettingsService.FoldersSettingsService.ShowThumbnails == false || thumbnailSize < 48;
+
+			// On network shares, use instant Win11 Fluent SVG generic icons to eliminate SMB icon/PE extraction latency
+			if (isItemNetwork)
+			{
+				if (item.FileImage is null)
+				{
+					await dispatcherQueue.EnqueueOrInvokeAsync(() =>
+					{
+						if (item.FileImage is null)
+							item.FileImage = GenericFileIconProvider.GetOrCreateIcon(item.IsFolder, item.FileExtension, item.IsShortcut);
+					}, Microsoft.UI.Dispatching.DispatcherQueuePriority.Low);
+				}
+
+				// Only fetch system-cached image thumbnails in large-icon views when thumbnails are enabled
+				if (!returnIconOnly && !item.IsFolder && FileExtensionHelpers.IsImageFile(item.FileExtension))
+				{
+					var cachedThumb = await FileThumbnailHelper.GetIconAsync(
+						item.ItemPath,
+						thumbnailSize,
+						false,
+						IconOptions.ReturnThumbnailOnly | IconOptions.ReturnOnlyIfCached);
+
+					cancellationToken.ThrowIfCancellationRequested();
+					if (cachedThumb is not null)
+					{
+						await dispatcherQueue.EnqueueOrInvokeAsync(async () =>
+						{
+							var image = await cachedThumb.ToBitmapAsync();
+							if (image is not null)
+								item.FileImage = image;
+						}, Microsoft.UI.Dispatching.DispatcherQueuePriority.Low);
+					}
+				}
+
+				return;
+			}
 
 			byte[]? result = null;
 
@@ -1950,7 +2056,10 @@ namespace Files.App.ViewModels
 					var isItemNetwork = await DriveHelpers.IsNetworkStorageItemAsync(item.GetRequiredPath());
 
 					token.ThrowIfCancellationRequested();
+					var swThumb = Stopwatch.StartNew();
 					await Task.Run(() => LoadThumbnailAsync(item, token, isItemNetwork: isItemNetwork));
+					if (swThumb.ElapsedMilliseconds >= 100)
+						LogPerf($"[SlowThumb] {swThumb.ElapsedMilliseconds}ms isNet={isItemNetwork} ext={item.FileExtension} isFolder={item.IsFolder} | item={item.Name}");
 
 					token.ThrowIfCancellationRequested();
 					if (isItemNetwork)
@@ -2602,24 +2711,56 @@ namespace Files.App.ViewModels
 			// Hide progressbar after enumeration
 			IsLoadingItems = false;
 
+			var swWatch = Stopwatch.StartNew();
 			switch (enumerated)
 			{
-				// Enumerated with FindFirstFileExFromApp
-				// Is folder synced to cloud storage?
+				// Enumerated with FastDirectoryEnumerator / FindFirstFileExFromApp
+				// Resolve StorageFolder, cloud sync status, and directory watcher off the critical path
 				case 0:
-					currentStorageFolder ??= await FilesystemTasks.Wrap(() => StorageFileExtensions.DangerousGetFolderWithPathFromPathAsync(path));
-					var syncStatus = enumeratedCloudSyncStatus ?? await CheckCloudDriveSyncStatusAsync(currentStorageFolder?.Item);
-
 					PageTypeUpdated?.Invoke(this, new PageTypeUpdatedEventArgs()
 					{
-						IsTypeCloudDrive = syncStatus != CloudDriveSyncStatus.NotSynced && syncStatus != CloudDriveSyncStatus.Unknown,
+						IsTypeCloudDrive = false,
 						IsTypeGitRepository = IsValidGitDirectory
 					});
 
-					if (!HasNoWatcher)
-						WatchForDirectoryChanges(path, syncStatus);
-					if (IsValidGitDirectory)
-						WatchForGitChanges();
+					_ = Task.Run(async () =>
+					{
+						if (cancellationToken.IsCancellationRequested || isDisposed)
+							return;
+
+						var resolvedFolder = currentStorageFolder ?? await FilesystemTasks.Wrap(() => StorageFileExtensions.DangerousGetFolderWithPathFromPathAsync(path));
+						if (cancellationToken.IsCancellationRequested || isDisposed)
+							return;
+
+						currentStorageFolder = resolvedFolder;
+						var syncStatus = enumeratedCloudSyncStatus ?? await CheckCloudDriveSyncStatusAsync(resolvedFolder?.Item);
+						if (cancellationToken.IsCancellationRequested || isDisposed)
+							return;
+
+						var isCloud = syncStatus != CloudDriveSyncStatus.NotSynced && syncStatus != CloudDriveSyncStatus.Unknown;
+						if (isCloud)
+						{
+							await dispatcherQueue.EnqueueOrInvokeAsync(() =>
+							{
+								if (cancellationToken.IsCancellationRequested || isDisposed)
+									return;
+
+								if (CurrentFolder is not null)
+									CurrentFolder.SyncStatusUI = CloudDriveSyncStatusUI.FromCloudDriveSyncStatus(syncStatus);
+
+								PageTypeUpdated?.Invoke(this, new PageTypeUpdatedEventArgs()
+								{
+									IsTypeCloudDrive = true,
+									IsTypeGitRepository = IsValidGitDirectory
+								});
+							}, Microsoft.UI.Dispatching.DispatcherQueuePriority.Low);
+						}
+
+						if (!HasNoWatcher && !cancellationToken.IsCancellationRequested)
+							WatchForDirectoryChanges(path, syncStatus);
+						if (IsValidGitDirectory && !cancellationToken.IsCancellationRequested)
+							WatchForGitChanges();
+					}, cancellationToken);
 					break;
 
 				// Enumerated with StorageFolder
@@ -2634,7 +2775,13 @@ namespace Files.App.ViewModels
 				case 2:
 					PageTypeUpdated?.Invoke(this, new PageTypeUpdatedEventArgs() { IsTypeCloudDrive = false });
 					if (!HasNoWatcher)
-						WatchForWin32FolderChanges(path);
+					{
+						_ = Task.Run(() =>
+						{
+							if (!cancellationToken.IsCancellationRequested && !isDisposed)
+								WatchForWin32FolderChanges(path);
+						}, cancellationToken);
+					}
 					break;
 
 				// Enumeration failed
@@ -2642,6 +2789,7 @@ namespace Files.App.ViewModels
 				default:
 					break;
 			}
+			var msPostSwitch = swWatch.ElapsedMilliseconds;
 
 			if (IsLoadingCancelled)
 			{
@@ -2651,6 +2799,7 @@ namespace Files.App.ViewModels
 			}
 
 			stopwatch.Stop();
+			LogPerf($"[RapidAddItems] total={stopwatch.ElapsedMilliseconds}ms | postSwitch={msPostSwitch}ms mode={enumerated} items={filesAndFolders.Count} | path={path}");
 			App.Logger.LogInformation($"Loading of items in {path} completed in {stopwatch.ElapsedMilliseconds} ms ({filesAndFolders.Count} items).");
 		}
 
@@ -2700,6 +2849,9 @@ namespace Files.App.ViewModels
 				!isWslDistro;
 			bool isNetdisk = false;
 
+			var swEnum = Stopwatch.StartNew();
+			var swStep = Stopwatch.StartNew();
+
 			try
 			{
 				// Special handling for network drives (cached per drive root)
@@ -2707,10 +2859,78 @@ namespace Files.App.ViewModels
 					isNetdisk = await DriveHelpers.IsNetworkStorageItemAsync(path);
 			}
 			catch { }
+			var msDriveCheck = swStep.ElapsedMilliseconds;
+			swStep.Restart();
 
 			bool isNetworkPath = isNetwork || isNetdisk;
 			bool isFtp = FtpHelpers.IsFtpPath(path);
 			bool enumFromStorageFolder = isBoxFolder || isFtp;
+
+			// Fast single-open local directory path (avoids opening the directory twice with FindFirstFileEx + CreateFile)
+			if (!enumFromStorageFolder && !isNetworkPath && !isWslDistro && !isMtp && !isShellFolder && FastDirectoryEnumerator.IsEligibleLocalPath(path))
+			{
+				currentStorageFolder = null;
+				HasNoWatcher = false;
+				var localFolder = library ?? new ListedItem(null)
+				{
+					PrimaryItemAttribute = StorageItemTypes.Folder,
+					ItemPropertiesInitialized = true,
+					ItemNameRaw = Path.GetFileName(path.TrimEnd('\\')),
+					ItemDateModifiedReal = DateTime.Now,
+					ItemDateCreatedReal = DateTime.Now,
+					ItemType = folderTypeTextLocalized,
+					FileImage = null,
+					IsHiddenItem = false,
+					Opacity = 1d,
+					LoadFileIcon = false,
+					ItemPath = path,
+					FileSize = null,
+					FileSizeBytes = 0,
+				};
+				CurrentFolder = localFolder;
+
+				var folderSizesTokenLocal = folderSizesCTS.Token;
+				var fastSucceeded = false;
+				await Task.Run(async () =>
+				{
+					Func<List<ListedItem>, Task> onBatch = async (intermediateList) =>
+					{
+						filesAndFolders.AddRange(intermediateList);
+						if (filesAndFolders.Count <= 10_000)
+							await OrderFilesAndFoldersAsync();
+						await ApplyFilesAndFoldersChangesAsync();
+					};
+
+					var swList = Stopwatch.StartNew();
+					var fastResult = await Win32StorageEnumerator.TryListEntriesFastLocal(
+						path,
+						cancellationToken,
+						-1,
+						GetPreloadIconSize(),
+						intermediateAction: onBatch,
+						folderSizesToken: folderSizesTokenLocal);
+					var msList = swList.ElapsedMilliseconds;
+
+					if (!fastResult.Succeeded)
+						return;
+
+					fastSucceeded = true;
+					var swSortApply = Stopwatch.StartNew();
+					filesAndFolders.AddRange(fastResult.Remaining);
+					await OrderFilesAndFoldersAsync();
+					var msSort = swSortApply.ElapsedMilliseconds;
+					swSortApply.Restart();
+					await ApplyFilesAndFoldersChangesAsync();
+					var msApply = swSortApply.ElapsedMilliseconds;
+					LogPerf($"[EnumLocalFast] driveCheck={msDriveCheck}ms listEntries={msList}ms sort={msSort}ms applyUI={msApply}ms totalItems={filesAndFolders.Count} | path={path}");
+
+					_ = dispatcherQueue.EnqueueOrInvokeAsync(CheckForSolutionFile, Microsoft.UI.Dispatching.DispatcherQueuePriority.Low);
+					desktopIniUpdateTask = UpdateDesktopIniAsync(workingDirectory, cancellationToken);
+				});
+
+				if (fastSucceeded)
+					return 0;
+			}
 
 			BaseStorageFolder? rootFolder = null;
 
@@ -2719,6 +2939,7 @@ namespace Files.App.ViewModels
 			Win32PInvoke.SafeFindHandle? hFile = null;
 			WIN32_FIND_DATA findData = default;
 			int errorCode = 0;
+			long msAuthRetry = 0;
 			if (!enumFromStorageFolder)
 			{
 				(hFile, findData, errorCode) = await Task.Run(() =>
@@ -2738,6 +2959,7 @@ namespace Files.App.ViewModels
 				if (isNetworkPath && (hFile is null || hFile.IsInvalid) &&
 					errorCode is 5 or 53 or 55 or 65 or 67 or 1208 or 1219 or 1312 or 1326 or 2250)
 				{
+					var swAuth = Stopwatch.StartNew();
 					hFile?.Dispose();
 					var auth = await NetworkService.AuthenticateNetworkShare(path, cancellationToken);
 					if (!auth)
@@ -2756,8 +2978,11 @@ namespace Files.App.ViewModels
 						return (hFileTsk, findDataTsk, hFileTsk.IsInvalid ? Marshal.GetLastWin32Error() : 0);
 					})
 					.WithTimeoutAsync(TimeSpan.FromSeconds(5));
+					msAuthRetry = swAuth.ElapsedMilliseconds;
 				}
 			}
+			var msFindFirst = swStep.ElapsedMilliseconds;
+			LogPerf($"[EnumStandard-Open] isNet={isNetworkPath} driveCheck={msDriveCheck}ms findFirst={msFindFirst}ms authRetry={msAuthRetry}ms err={errorCode} | path={path}");
 
 			if (!enumFromStorageFolder && hFile is not null && !hFile.IsInvalid)
 			{
@@ -2926,6 +3151,7 @@ namespace Files.App.ViewModels
 							await ApplyFilesAndFoldersChangesAsync();
 						};
 
+						var swList = Stopwatch.StartNew();
 						List<ListedItem> fileList;
 						if (!isNetworkPath && FastDirectoryEnumerator.IsEligibleLocalPath(path))
 						{
@@ -2951,11 +3177,17 @@ namespace Files.App.ViewModels
 						{
 							fileList = await Win32StorageEnumerator.ListEntries(path, hFile, findData, cancellationToken, -1, GetPreloadIconSize(), folderSizesToken: folderSizesToken, isNetworkPath: isNetworkPath, intermediateAction: onBatch);
 						}
+						var msList = swList.ElapsedMilliseconds;
+						var swSortApply = Stopwatch.StartNew();
 
 						filesAndFolders.AddRange(fileList);
 
 						await OrderFilesAndFoldersAsync();
+						var msSort = swSortApply.ElapsedMilliseconds;
+						swSortApply.Restart();
 						await ApplyFilesAndFoldersChangesAsync();
+						var msApply = swSortApply.ElapsedMilliseconds;
+						LogPerf($"[EnumStandard-List] isNet={isNetworkPath} listEntries={msList}ms sort={msSort}ms applyUI={msApply}ms totalItems={filesAndFolders.Count} | path={path}");
 						// Not awaited here: with Low priority these don't run until the UI thread goes idle
 						// after the final list update, which would delay load completion and watcher setup.
 						// The desktop.ini task is awaited before applying the adaptive layout, which reads DesktopIni.
@@ -2972,21 +3204,7 @@ namespace Files.App.ViewModels
 						return 2;
 					}
 
-					// Cache the resolved folder so the post-enum switch reuses it.
-					currentStorageFolder ??= await storageFolderTask!;
-					rootFolder ??= currentStorageFolder?.Item;
-					if (rootFolder is not null)
-					{
-						if (rootFolder.DisplayName is not null)
-							currentFolder.ItemNameRaw = rootFolder.DisplayName;
-
-						if (!string.Equals(path, Constants.UserEnvironmentPaths.RecycleBinPath, StringComparison.OrdinalIgnoreCase))
-						{
-							enumeratedCloudSyncStatus = await CheckCloudDriveSyncStatusAsync(rootFolder);
-							currentFolder.SyncStatusUI = CloudDriveSyncStatusUI.FromCloudDriveSyncStatus(enumeratedCloudSyncStatus.Value);
-						}
-					}
-
+					// Return immediately after UI list update; StorageFolder & cloud sync status resolve asynchronously in RapidAddItems case 0.
 					return 0;
 				}
 			}

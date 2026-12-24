@@ -4268,6 +4268,12 @@
   <data name="DevTools" xml:space="preserve">
     <value>Developer tools</value>
   </data>
+  <data name="ShowGitIntegration" xml:space="preserve">
+    <value>Show Git repository integration</value>
+  </data>
+  <data name="ShowGitIntegrationDescription" xml:space="preserve">
+    <value>Detect local Git repositories in the background to display branch and status information</value>
+  </data>
   <data name="DisplayOpenIDE" xml:space="preserve">
     <value>Configure the "Open IDE" button on the status bar</value>
   </data>

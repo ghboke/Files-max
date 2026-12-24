@@ -4,6 +4,7 @@
 using Files.App.Controls;
 using Files.App.ViewModels.Settings;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using WinRT;
 
@@ -35,8 +36,8 @@ namespace Files.App.Data.Models
 
 		public SettingsSearchResult? SettingsResult { get; set; }
 
-		private BitmapImage? fileImage;
-		public BitmapImage? FileImage
+		private ImageSource? fileImage;
+		public ImageSource? FileImage
 		{
 			get => fileImage;
 			set
@@ -58,6 +59,11 @@ namespace Files.App.Data.Models
 						{
 							img.ImageOpened += Img_ImageOpened;
 						}
+					}
+					else if (value is not null)
+					{
+						LoadFileIcon = true;
+						NeedsPlaceholderGlyph = false;
 					}
 				}
 			}

@@ -12,6 +12,13 @@ namespace Files.App.Services.Settings
 		}
 
 		/// <inheritdoc/>
+		public bool ShowGitIntegration
+		{
+			get => Get(false);
+			set => Set(value);
+		}
+
+		/// <inheritdoc/>
 		public OpenInIDEOption OpenInIDEOption
 		{
 			get => Get(OpenInIDEOption.GitRepos);
