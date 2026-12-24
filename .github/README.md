@@ -23,7 +23,7 @@
 - **完整支持管理员模式拖拽**：彻底修复管理员权限下无法拖出、拖入和跨窗格拖拽文件的问题。
 - **完善的独立版体验**：支持多开窗口、拖出标签到新窗口、设为系统默认文件管理器（支持 `Win+E` 与定位文件）、开机自启和设置重启，无需微软商店环境。
 - **界面与稳定性打磨**：消除切换窗格/新建标签时的界面抖动，选中文件保留原图标、移除黑框焦点线，修复右键菜单偶发消失、透明层遮挡点击及退出崩溃等问题。
-- **精简纯净无打扰**：剔除冗余组件与多余语言包，移除商店评分和赞助弹窗，内置版本检查更新与更新日志。
+- **精简纯净**：剔除冗余组件与多余语言包，内置版本检查更新与更新日志。
 
 ## 项目简介
 
@@ -48,10 +48,10 @@ Files 是一款现代化的 Windows 文件管理器，致力于帮助用户更�
 需本机已安装 NSIS（`makensis`）与 7-Zip（`7z`）：
 
 ```powershell
-.\build-installer.ps1 -Version 1.0.0 -Platform x64 -NoSign
+.\build-installer.ps1 -Version 1.0.0 -Platform x64
 ```
 
-打包完成后会在 `release\` 目录输出中文安装程序 `Files-Max-1.0.0-x64-Setup.exe` 与便携压缩包 `Files-Max-1.0.0-x64-Portable.7z`（若本机配置了代码签名证书，去掉 `-NoSign` 即可自动完成 SHA256 代码签名）。
+打包完成后会在 `release\` 目录输出中文安装程序 `Files-Max-1.0.0-x64-Setup.exe` 与便携压缩包 `Files-Max-1.0.0-x64-Portable.7z`。
 
 更多上游项目源码编译细节可参考官方 [开发文档](https://files.community/docs/contributing/building-from-source)。
 
